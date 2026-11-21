@@ -22,8 +22,9 @@ const CONF: { value: Confidence; label: string }[] = [
 
 /**
  * The video's one quick check, over the paused video (plan Q4, Q10, Q29). Pick an answer, then "How sure?"; the
- * result appears by itself once both are set. It can't be skipped and has no "Not sure yet" (the "Guessing" rating
- * carries that). There is no hint.
+ * result appears by itself once both are set. There is no "Not sure yet" (the "Guessing" rating carries that) and no
+ * hint. "Skip this check" resumes the video without revealing the answer, until "How sure?" locks the answer in: the
+ * IRB documents (Study_Instruments §6, consent) promise that every question can be skipped.
  */
 export function QuickCheck({
   variant,
@@ -72,6 +73,12 @@ export function QuickCheck({
   }, [choice, conf, variant.video.id, onAnswered, learning, attemptId, retry]);
 
   const revealed = result !== null;
+  const skip = () => {
+    sent.current = true; // a skipped check never posts an answer
+    void api.skipCheckpoint(variant.video.id).catch(() => undefined);
+    onAnswered();
+    onContinue();
+  };
 
   return (
     <View style={[StyleSheet.absoluteFill, styles.scrim]}>
@@ -171,9 +178,12 @@ export function QuickCheck({
               <LearningFeedback learning={learning} responseId={result.responseId} correct={result.correct} confidence={conf} onContinue={onContinue} onRewatch={onRewatch} />
             </View>
           ) : (
-            <T variant="caption" color={P.textMuted} style={{ fontSize: 12 }}>
-              Answer to keep watching. Not graded.
-            </T>
+            <View style={{ gap: 8 }}>
+              {!locked ? <Button label="Skip this check" kind="secondary" onPress={skip} /> : null}
+              <T variant="caption" color={P.textMuted} style={{ fontSize: 12 }}>
+                Not graded.
+              </T>
+            </View>
           )}
         </View>
       </ScrollView>
