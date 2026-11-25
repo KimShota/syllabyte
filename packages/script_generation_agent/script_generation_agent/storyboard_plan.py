@@ -148,6 +148,72 @@ def plan_model(plan, slide_example: bool = False) -> type[BaseModel]:
                         **segments)
 
 
+class ListedBeat(BaseModel):
+    beat: str = Field(description="the beat's name from the list, e.g. deliver_1.b3_explainer_feedback")
+    draw: list[str] = Field(description="the template calls that draw this line's picture")
+    point: str = Field(description="what the line will say about it, at most 15 plain words")
+
+
+class ListedSegment(BaseModel):
+    segment: str
+    source_refs: list[SlideRef]
+    sketches: list[str]
+
+
+def listed_plan_model(slide_example: bool = False) -> type[BaseModel]:
+    """plan_model with its beats in a list: a level-1 plan's named beats (19 of them) compile to a grammar the API
+    refuses ("The compiled grammar is too large"), which failed 4 of 15 video attempts in the 2026-11-24 pilot,
+    each time after the picture program could not be drawn."""
+    from script_generation_agent.fidelity import SlideExample
+
+    first = {"slide_example": (SlideExample, Field(description="the slides' own worked example that the picture draws"))} \
+        if slide_example else {}
+    return create_model("ListedPlanBoard", title=(str, ...), colour_key=(list[TermColour], ...), **first,
+                        beats=(list[ListedBeat], ...), segments=(list[ListedSegment], ...))
+
+
+def listed_plan_prompt(plan) -> str:
+    """The beats to fill, which plan_model's field names and descriptions say otherwise."""
+    rows = [f"  - {seg.key}.{b.key(k)}: {_describe_plan(b)}" for seg in plan for k, b in enumerate(seg.beats, 1)]
+    return ("\n\nWrite `beats` as one entry for each of these, in this order, with exactly these names:\n" + "\n".join(rows)
+            + "\nWrite `segments` as one entry for each of " + ", ".join(seg.key for seg in plan)
+            + ": the slides it uses, and sketches ([] unless no template can draw it: then one sentence per beat).")
+
+
+def board_from_list(listed: BaseModel, plan, slide_example: bool = False) -> BaseModel:
+    """The listed plan as plan_model's board. A beat the model left out holds the picture."""
+    beats = {b.beat.strip(): b for b in listed.beats}
+    segs = {s.segment.strip(): s for s in listed.segments}
+    data: dict = {"title": listed.title, "colour_key": [t.model_dump() for t in listed.colour_key]}
+    if slide_example:
+        data["slide_example"] = listed.slide_example.model_dump()
+    for seg in plan:
+        s = segs.get(seg.key)
+        data[seg.key] = {"source_refs": [r.model_dump() for r in s.source_refs] if s else [],
+                         "sketches": list(s.sketches) if s else []}
+        for k, b in enumerate(seg.beats, 1):
+            got = beats.get(f"{seg.key}.{b.key(k)}") or beats.get(b.key(k) if len(plan) == 1 else "")
+            data[seg.key][b.key(k)] = {"draw": list(got.draw) if got else [], "point": got.point if got else b.does}
+    if not any(data[seg.key][b.key(k)]["draw"] for seg in plan for k, b in enumerate(seg.beats, 1)):
+        raise ValueError("the listed plan names none of the planned beats")
+    return plan_model(plan, slide_example=slide_example).model_validate(data)
+
+
+def _ask_plan(plan, *, content_head: str, images: list, slide_example: bool, **kw) -> BaseModel:
+    """The planner's board: named beats, or the same beats listed when that schema is too large to compile."""
+    try:
+        return structured(schema=plan_model(plan, slide_example=slide_example),
+                          content=[text_block(content_head), *images], **kw)
+    except Exception as e:
+        if "grammar is too large" not in str(e):
+            raise
+        print(f"[storyboard] {kw.get('ku_id')}: the plan's schema is too large; asking for its beats as a list",
+              file=sys.stderr, flush=True)
+        listed = structured(schema=listed_plan_model(slide_example),
+                            content=[text_block(content_head + listed_plan_prompt(plan)), *images], **kw)
+        return board_from_list(listed, plan, slide_example)
+
+
 def plan_to_script(board: BaseModel, plan, ku: KnowledgeUnit) -> TemplatedDialogueScript:
     """The planned picture as a script whose lines are the planner's points (until the writer writes them)."""
     from script_generation_agent.storyboard import _colour_key
@@ -495,8 +561,7 @@ def write_storyboard_planned(
             prompt += trace_brief(example)
         feedback = ""
         for attempt in range(2):
-            board = structured(schema=plan_model(plan, slide_example=grammar), content=[text_block(prompt + feedback),
-                                                                                      *image_blocks],
+            board = _ask_plan(plan, content_head=prompt + feedback, images=image_blocks, slide_example=grammar,
                                system=system, stage=f"{PLAN_STAGE}_l{level}", ku_id=ku.id, model=writer_model,
                                effort=STORYBOARD_EFFORT, max_tokens=12000, manifest=manifest)
             if dump := os.environ.get("SYLLABYTE_PLAN_DUMP"):  # every planned board, to trace what later steps change

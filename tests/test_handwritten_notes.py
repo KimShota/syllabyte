@@ -225,3 +225,45 @@ snap('s')
     left = [key for (key, _t), c in lay.labels.items() if c[0] < lay.box[0]]
     assert left == ["c0"]
     assert lay.box[0] < -1.2  # no wide margin
+
+
+# --- the planner's fallback at level 1 ---------------------------------------------------------------------------
+
+
+def test_a_plan_too_large_to_compile_is_asked_for_as_a_list(monkeypatch):
+    from script_generation_agent import storyboard_plan as P
+    from script_generation_agent.storyboard import skeleton
+
+    plan = skeleton(1, True)
+    asked = []
+
+    def fake(*, schema, content, **kw):
+        asked.append(schema.__name__)
+        if schema.__name__ == "PicturePlanBoard":
+            raise RuntimeError("Error code: 400 - The compiled grammar is too large, which would cause performance issues.")
+        names = [f"{s.key}.{b.key(k)}" for s in plan for k, b in enumerate(s.beats, 1)]
+        assert all(n in content[0]["text"] for n in names)
+        return schema.model_validate({
+            "title": "t", "colour_key": [], "segments": [{"segment": s.key, "source_refs": [], "sketches": []} for s in plan],
+            "slide_example": {"slide": 1, "functions": [], "numbers": [], "own": False},
+            "beats": [{"beat": n, "draw": ["p.step()"], "point": n} for n in names[:-1]]})  # the last one left out
+
+    monkeypatch.setattr(P, "structured", fake)
+    board = P._ask_plan(plan, content_head="plan", images=[], slide_example=True, stage="s", ku_id="ku-a")
+    assert asked == ["PicturePlanBoard", "ListedPlanBoard"]
+    first, last = plan[0], plan[-1]
+    assert getattr(getattr(board, first.key), first.beats[0].key(1)).draw == ["p.step()"]
+    assert getattr(getattr(board, last.key), last.beats[-1].key(len(last.beats))).draw == []
+    P.plan_to_script(board, plan, ku(source_refs=[{"deck_name": "d", "slide_number": 1}]))
+
+
+def test_another_error_is_not_retried_as_a_list(monkeypatch):
+    from script_generation_agent import storyboard_plan as P
+    from script_generation_agent.storyboard import skeleton
+
+    def fake(**kw):
+        raise RuntimeError("overloaded")
+
+    monkeypatch.setattr(P, "structured", fake)
+    with pytest.raises(RuntimeError, match="overloaded"):
+        P._ask_plan(skeleton(1, True), content_head="plan", images=[], slide_example=True, stage="s", ku_id="ku-a")

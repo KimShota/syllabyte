@@ -7,6 +7,7 @@ import { ApiError } from "@syllabyte/core/api/remote";
 import { Button } from "@/components/Button";
 import { IconButton } from "@/components/Header";
 import { T } from "@/components/T";
+import { resetPrefs } from "@/state/app";
 import { requestSignInLink, useSession, verifySignInLink } from "@/state/session";
 import { colors, fonts, radius, shadow } from "@/theme/tokens";
 
@@ -35,7 +36,8 @@ export default function SignIn() {
     handledTicket.current = ticket;
     setVerifying(true);
     setError(null);
-    void verifySignInLink(ticket).then(() => router.replace("/"), (cause) => {
+    // a new sign-in starts with this phone's settings as signing out leaves them, not the last account's
+    void verifySignInLink(ticket).then(() => { resetPrefs(); router.replace("/"); }, (cause) => {
       handledTicket.current = null; // a network failure must allow the same emailed link to be opened again
       setError(signInError(cause));
       router.setParams({ ticket: undefined });

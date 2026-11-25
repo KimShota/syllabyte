@@ -84,6 +84,11 @@ export function setPrefs(patch: Partial<Prefs>): void {
   AsyncStorage.setItem(PREFS_KEY, JSON.stringify(prefs)).catch(() => {});
 }
 
+/** This phone's settings as a first run has them. */
+export function resetPrefs(): void {
+  setPrefs(DEFAULT_PREFS);
+}
+
 export function toggleNotify(kuId: string): void {
   const on = prefs.notifyKuIds.includes(kuId);
   setPrefs({ notifyKuIds: on ? prefs.notifyKuIds.filter((id) => id !== kuId) : [...prefs.notifyKuIds, kuId] });
@@ -119,7 +124,7 @@ async function recordConsent(): Promise<void> {
  * stays on the server for their next sign-in, and only this phone's settings are cleared.
  */
 export function signOut(): void {
-  setPrefs(DEFAULT_PREFS);
+  resetPrefs();
   if (REMOTE) {
     void endBackendSession();
     return;
