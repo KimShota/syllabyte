@@ -406,6 +406,28 @@ def _ranges(views: list[dict]) -> tuple[tuple[float, float], tuple[float, float]
     return x, (lo - pad, hi + (hi - lo) * (0.24 if valued else 0.06))  # room above a bar for its value
 
 
+def _rows(views: list[dict]) -> dict[tuple[str, str], float]:
+    """Each labelled row of segments (a lines() all at one height, on axes with no y-axis) and its height: a stage of
+    a construction, whose label goes at the row's left as a textbook writes it."""
+    out = {}
+    for v in views:
+        if v.get("yaxis", True):
+            continue
+        for key, it in v["items"].items():
+            if it["type"] == "segments" and it.get("label"):
+                ys = {round(p[1], 9) for piece in it["pieces"] for p in piece}
+                if len(ys) == 1:
+                    out[(key, it["label"])] = ys.pop()
+    return out
+
+
+def _rows_height(views: list[dict], y: tuple[float, float]) -> float:
+    """The plot height at which those rows' labels stand apart."""
+    ys = sorted(set(_rows(views).values()))
+    gaps = [b - a for a, b in zip(ys, ys[1:])]
+    return min((TEXT_H + 2 * ROOM + 0.01) * (y[1] - y[0]) / min(gaps), 2.4) if gaps else 0.0
+
+
 def axes_heights(views: list[dict], width: float, title: float) -> tuple[float, float]:
     x, y = _ranges(views)
     margin = TEXT_H + TICK_GAP + 0.1 + TEXT_H  # x tick labels below, the y name above
@@ -413,7 +435,7 @@ def axes_heights(views: list[dict], width: float, title: float) -> tuple[float, 
         plot_w = width - 0.7
         h = plot_w * (y[1] - y[0]) / (x[1] - x[0])
         return title + margin + min(h, MIN_PLOT), title + margin + h
-    return title + margin + MIN_PLOT - 0.1, title + margin + (width - 0.7) * 0.95
+    return title + margin + max(MIN_PLOT - 0.1, _rows_height(views, y) + 0.12), title + margin + (width - 0.7) * 0.95
 
 
 def axes_layout(views: list[dict], region) -> AxesLayout:
@@ -422,7 +444,8 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
     first = views[0]
     yaxis = first.get("yaxis", True)
     xt, yt = nice_ticks(*x), nice_ticks(*y) if yaxis else []  # a bar chart of categories shows each bar's name instead
-    ylabel_w = max((len(tick_text(t)) for t in yt), default=1) * CHAR_W
+    rows = _rows(views)
+    ylabel_w = max([len(tick_text(t)) for t in yt] + [len(pretty(text)) for _key, text in rows], default=1) * CHAR_W
     left = region.cx - region.w / 2 + ylabel_w + TICK_GAP + 0.08
     right = region.cx + region.w / 2 - 0.12
     top = region.top - title - TEXT_H - 0.16  # the y-axis name sits above the plot, clear of the title
@@ -525,6 +548,8 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
                 else:
                     own = lines.get(key) or [[(0, 0), (0, 0)]]
                     cands = beside(max(own, key=len), half)
+                    if rk in rows:
+                        cands = [np.array([left - TICK_GAP - half[0] + ROOM, lay.to_screen((x[0], rows[rk]))[1]])] + cands
                 requests[rk] = Request(rk, it["label"], cands, Obstacles(list(base.segments), list(base.boxes)),
                                        set())
                 if it["type"] == "curve":  # failing a place beside it, on the curve, as a contour plot labels

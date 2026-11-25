@@ -184,3 +184,30 @@ def test_the_check_rewrites_a_false_unit_and_keeps_a_true_one(monkeypatch):
 def test_a_failed_check_leaves_the_units_as_they_were(monkeypatch):
     assert [k.summary for k in check(monkeypatch, RuntimeError("overloaded"))] == ["S", "S"]
     assert [k.summary for k in check(monkeypatch, [])] == ["S", "S"]
+
+
+def test_every_row_of_a_construction_keeps_its_label_beside_a_formula():
+    result = run_program("""
+a = axes('a', x=(0, 1), y=(-3.6, 0.6), yaxis=False, title='C_0 to C_3')
+f = formula('f')
+segs = [(0.0, 1.0)]
+for n in range(4):
+    a.lines('c' + str(n), [((l, -n), (r, -n)) for l, r in segs], label='C_' + str(n))
+    f.add(r'\\\\frac{2^n}{3^n}')
+    snap('stage ' + str(n), name='s' + str(n))
+    segs = [p for l, r in segs for p in ((l, l + (r - l) / 3), (r - (r - l) / 3, r))]
+""".replace("\\\\\\\\", "\\\\"))
+    assert result.ok, result.error
+    for _ids, lay in plan_groups(result.snapshots, 3.9, 4.8, 2.4):
+        ax = lay.math["a"]
+        assert not ax.dropped
+        assert all(c[0] < ax.box[0] for c in ax.labels.values())  # at each row's left
+
+
+def test_where_finds_exact_intervals():
+    pieces = A.where(lambda x: 1.5 <= 1.5 + math.sin(2.5 * x) < 2, 0, 6)
+    assert len(pieces) == 5
+    assert sum(e - s for s, e in pieces) == pytest.approx(5 * math.asin(0.5) / 2.5, abs=1e-6)
+    assert A.where(lambda x: x > 1, 0, 3) == [(pytest.approx(1), 3)]
+    assert A.where(lambda x: 1 / x > 0, 0, 1) == [(pytest.approx(0, abs=1e-9), 1)]
+    assert A.where(lambda x: False, 0, 1) == []

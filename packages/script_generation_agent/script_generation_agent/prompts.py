@@ -454,7 +454,8 @@ in the next line is teaching, not an error. Flag any unsupported claim, wrong fo
 statement is no stronger than what supports it: an approximation is called one (a partial sum is close to the \
 limit, never equal to it), a property shown at one point or in one case is claimed only there until a line says why \
 it holds in all, a theorem's conclusion gets every hypothesis it needs, and an "if ... then ..." has the right \
-hypothesis and the right direction.
+hypothesis and the right direction. A technical word keeps its exact meaning ("continuous" is not "smooth", "at \
+most" is not "less than"), in wrong ideas too.
   - learner_appropriateness: the language suits the viewer's level; every new term gets a short gloss at Level 1 \
 and 2; lines are easy to follow by ear for a viewer whose first language is not English (one idea per line, \
 numbers said simply). The casual phrases come from an approved list and the format requires 2-6 of them: one \

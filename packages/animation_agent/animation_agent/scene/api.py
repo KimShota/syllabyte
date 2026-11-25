@@ -689,6 +689,40 @@ def root(f, a, b, tol=1e-10):
     return (a + b) / 2
 
 
+def where(cond, a, b, n=2000) -> list[tuple[float, float]]:
+    """The intervals of [a, b] on which cond(x) is true, each end found exactly (bisection): the set where a function
+    lies in a band, the solutions of an inequality. A grid's own ends made 1.05 read 0.99 (2026-11-25)."""
+    a, b = _num(a), _num(b)
+
+    def true(x):
+        try:
+            return bool(cond(x))
+        except (ZeroDivisionError, ValueError, OverflowError, TypeError):
+            return False
+
+    out, start = [], None
+    xs = [a + (b - a) * i / n for i in range(n + 1)]
+    was = true(xs[0])
+    if was:
+        start = a
+    for p, q in zip(xs, xs[1:]):
+        now = true(q)
+        if now != was:
+            lo, hi = p, q
+            for _ in range(45):
+                m = (lo + hi) / 2
+                lo, hi = (m, hi) if true(m) == was else (lo, m)
+            end = round((lo + hi) / 2, 12)
+            if now:
+                start = end
+            elif start is not None and end > start:
+                out.append((start, end))
+        was = now
+    if was and start is not None and b > start:
+        out.append((start, b))
+    return out
+
+
 def _marching_squares(F, xr, yr, level, n=48) -> list[list[list[float]]]:
     """The curve F(x, y) = level as polylines (marching squares on an n x n grid, segments chained)."""
     (x0, x1), (y0, y1) = xr, yr
@@ -2393,7 +2427,7 @@ EXPORTS = {"INF": float("inf"), "cells": cells, "nodes": nodes, "code": code, "t
            "snap": snap,
            "axes": axes, "space": space, "venn": venn, "geometry": geometry, "numberline": numberline, "surface": surface,
            "grid": grid, "flow": flow, "timeline": timeline, "sequence": sequence, "circuit": circuit,
-           "memory": memory, "formula": formula, "derivative": derivative, "integral": integral, "root": root, "Fraction": Fraction,
+           "memory": memory, "formula": formula, "derivative": derivative, "integral": integral, "root": root, "where": where, "Fraction": Fraction,
            "PictureError": PictureError, **MATH}
 
 

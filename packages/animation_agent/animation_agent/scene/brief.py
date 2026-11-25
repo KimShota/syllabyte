@@ -312,7 +312,9 @@ bisection, a refined partition) -> axes(..., yaxis=False), one a.lines() per sta
 the last and labelled (C_0, C_1...), what a stage removes in red just before the next row appears.
   - A picture is an argument: lengths, areas and positions on it must be true of what the lines claim. If a line \
 says one thing is longer, steeper or bigger than another, draw it so, with numbers that satisfy it; where a value \
-only approximates another, let code compute both and show both; a point said to be on a curve is on it.
+only approximates another, let code compute both and show both; a point said to be on a curve is on it. Let code \
+find what a caption compares (which is closer or larger, in what order, how many), and write exact values as \
+fractions (3/16, not 0.188).
   - Put every number and word the caption relies on into the picture: a label beside the point, an entry in the \
 table, a field, a watch() chip, a formula line (the row operation 'R2 - 4R1', a degree beside each vertex, 'hit' or \
 'miss', 't = 0.1' beside its curve, a term number on a node). A caption that names a value the picture doesn't show \
@@ -322,7 +324,8 @@ before shows nothing new), and the picture never disagrees with its caption or t
 every x_k) but no more, and things big enough to see (a band or bar under 0.2 units is a sliver: widen the range or \
 change the scale).
   - Math you can call: sin cos tan asin acos atan atan2 exp log log2 log10 sqrt floor ceil hypot radians degrees \
-pi e factorial comb perm gcd; derivative(f, x), integral(f, a, b), root(f, a, b) (f(a), f(b) of opposite signs); \
+pi e factorial comb perm gcd; derivative(f, x), integral(f, a, b), root(f, a, b) (f(a), f(b) of opposite signs); where(cond, a, b) the exact \
+intervals [(s, e), ...] of [a, b] on which cond(x) holds (never step along a grid for them: its ends are off); \
 Fraction(p, q) for exact probabilities (str(Fraction(3, 10)) is '3/10'); complex(x, y) and 1j for complex numbers; \
 bin, hex, oct, format, chr, ord for encodings and ciphers. A probability tree is nodes() with each link's label \
 its probability.
