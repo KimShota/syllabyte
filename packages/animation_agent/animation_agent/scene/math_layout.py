@@ -406,6 +406,9 @@ def _ranges(views: list[dict]) -> tuple[tuple[float, float], tuple[float, float]
     return x, (lo - pad, hi + (hi - lo) * (0.24 if valued else 0.06))  # room above a bar for its value
 
 
+ROW_GAP = 0.29  # between two rows' labels (a label is 0.28 tall): the margin they stand in has nothing else in it
+
+
 def _rows(views: list[dict]) -> dict[tuple[str, str], float]:
     """Each labelled row of segments (a lines() all at one height, on axes with no y-axis) and its height: a stage of
     a construction, whose label goes at the row's left as a textbook writes it."""
@@ -425,7 +428,7 @@ def _rows_height(views: list[dict], y: tuple[float, float]) -> float:
     """The plot height at which those rows' labels stand apart."""
     ys = sorted(set(_rows(views).values()))
     gaps = [b - a for a, b in zip(ys, ys[1:])]
-    return min((TEXT_H + 2 * ROOM + 0.01) * (y[1] - y[0]) / min(gaps), 2.4) if gaps else 0.0
+    return min(ROW_GAP * (y[1] - y[0]) / min(gaps), 2.2) if gaps else 0.0
 
 
 def axes_heights(views: list[dict], width: float, title: float) -> tuple[float, float]:
@@ -523,6 +526,14 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
     base = Obstacles(segments=[((left, lay.xaxis_y), (right, lay.xaxis_y))] + (
                          [((lay.yaxis_x, bottom), (lay.yaxis_x, top))] if yaxis else []) + marks,
                      boxes=list(obstacles.boxes))
+    # rows' labels stand at their left, where there is nothing else; rows too close together get places like the rest
+    stood: dict[tuple[str, str], np.ndarray] = {}
+    heights = sorted(set(rows.values()))
+    if rows and all(lay.to_screen((0, b))[1] - lay.to_screen((0, a))[1] >= ROW_GAP - 0.02 for a, b in zip(heights, heights[1:])):
+        for rk, at in rows.items():
+            half = text_half(rk[1])
+            stood[rk] = np.array([left - TICK_GAP - half[0] + ROOM, lay.to_screen((x[0], at))[1]])
+            base.boxes.append((stood[rk], half))
     requests: dict[tuple[str, str], Request] = {}
     for i, v in enumerate(views):
         lines = {key: [piece for line in item_polylines(it, lay) for piece in clip_polyline(line, lo, hi)]
@@ -531,6 +542,8 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
             if not it.get("label"):
                 continue
             rk = (key, it["label"])
+            if rk in stood:
+                continue
             if rk not in requests:
                 half = text_half(it["label"])
                 if it["type"] == "point":
@@ -548,8 +561,6 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
                 else:
                     own = lines.get(key) or [[(0, 0), (0, 0)]]
                     cands = beside(max(own, key=len), half)
-                    if rk in rows:
-                        cands = [np.array([left - TICK_GAP - half[0] + ROOM, lay.to_screen((x[0], rows[rk]))[1]])] + cands
                 requests[rk] = Request(rk, it["label"], cands, Obstacles(list(base.segments), list(base.boxes)),
                                        set())
                 if it["type"] == "curve":  # failing a place beside it, on the curve, as a contour plot labels
@@ -593,12 +604,13 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
     lay.labels = place(list(requests.values()), (region.cx - region.w / 2, region.cx + region.w / 2,
                                                  region.bottom, region.top - title), "the axes", lay.inline,
                        lay.dropped)
+    lay.labels.update(stood)
     # field arrows that would cross a label shown with them are left out
     for i, v in enumerate(views):
         for key, it in v["items"].items():
             if it["type"] != "field":
                 continue
-            boxes = [(c, text_half(r.text)) for rk, c in lay.labels.items() for r in [requests[rk]]
+            boxes = [(c, text_half(r.text)) for rk, c in lay.labels.items() if rk in requests for r in [requests[rk]]
                      if i in r.shown]
             for j, (p, q) in enumerate(field_arrows(it, lay)):
                 if any(seg_hits_box(p, q, c - h, c + h) for c, h in boxes):
