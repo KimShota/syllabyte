@@ -18,6 +18,7 @@ is refused with the reason.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -33,9 +34,24 @@ MIN_PLOT = 1.2  # the least plot height or width worth drawing
 LABEL_FONT = 30
 
 
+SUBSCRIPT = re.compile(r"(?<=[A-Za-z)])_(\d{1,2}|[A-Za-z])(?![A-Za-z0-9_])")
+_SUB_DIGITS = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")  # the text font has no small letters
+
+
+def lowered(label: str) -> list[int]:
+    """Where the letters drawn as subscripts are in pretty(label), counting the characters that aren't spaces."""
+    label, out = str(label), []
+    for m in SUBSCRIPT.finditer(label):
+        if m.group(1).isalpha():
+            out.append(len(pretty(label[:m.start()]).replace(" ", "")))
+    return out
+
+
 def pretty(label: str) -> str:
-    """A label as shown: x^2 as x², e^-x as e⁻x, * as ·, sqrt as √. Only a whole power standing on its own is
-    raised (65^1/3 and x^(1/3) stay as written: there is no superscript slash)."""
+    """A label as shown: x^2 as x², e^-x as e⁻x, C_2 as C₂, x_n as xn (draw.py lowers the n), * as ·, sqrt as √. Only
+    a whole power standing on its own is raised (65^1/3 and x^(1/3) stay as written: there is no superscript slash),
+    and only a subscript of digits or one letter is lowered (E_i; not E_max)."""
+    label = SUBSCRIPT.sub(lambda m: m.group(1).translate(_SUB_DIGITS), label)
     sup = str.maketrans("0123456789-n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻ⁿ")
     out, i = "", 0
     while i < len(label):
@@ -296,7 +312,7 @@ def _data_extent(views: list[dict]) -> tuple[list[float], list[float]]:
     for v in views:
         for it in v["items"].values():
             t = it["type"]
-            if t == "curve":
+            if t in ("curve", "segments"):
                 for piece in it["pieces"]:
                     xs += [p[0] for p in piece]
                     ys += [p[1] for p in piece]
@@ -404,7 +420,8 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
     title = 0.38 if any(v.get("title") for v in views) else 0.0
     x, y = _ranges(views)
     first = views[0]
-    xt, yt = nice_ticks(*x), nice_ticks(*y)  # a bar chart of categories shows each bar's name instead
+    yaxis = first.get("yaxis", True)
+    xt, yt = nice_ticks(*x), nice_ticks(*y) if yaxis else []  # a bar chart of categories shows each bar's name instead
     ylabel_w = max((len(tick_text(t)) for t in yt), default=1) * CHAR_W
     left = region.cx - region.w / 2 + ylabel_w + TICK_GAP + 0.08
     right = region.cx + region.w / 2 - 0.12
@@ -434,9 +451,9 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
                 hi = (tallest - need * y[0] / plot_h) / (1 - need / plot_h)
                 if hi > y[1]:
                     y = (y[0], hi)
-                    yt = nice_ticks(*y)
+                    yt = nice_ticks(*y) if yaxis else []
     lay = AxesLayout(box, x, y, [], [], 0.0, 0.0, None, None, {}, {}, set())
-    lay.xaxis_y = lay.to_screen((0, min(max(0.0, y[0]), y[1])))[1]
+    lay.xaxis_y = lay.to_screen((0, min(max(0.0, y[0]), y[1])))[1] if yaxis else bottom
     lay.yaxis_x = lay.to_screen((min(max(0.0, x[0]), x[1]), 0))[0]
     obstacles = Obstacles()
     for k, (t, text) in enumerate(named if named else [(t, tick_text(t)) for t in xt]):
@@ -480,8 +497,8 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
              for t, _text, _c in lay.xticks]
     marks += [((lay.yaxis_x - 0.05, lay.to_screen((0, t))[1]), (lay.yaxis_x + 0.05, lay.to_screen((0, t))[1]))
               for t, _text, _c in lay.yticks]
-    base = Obstacles(segments=[((left, lay.xaxis_y), (right, lay.xaxis_y)), ((lay.yaxis_x, bottom),
-                                                                             (lay.yaxis_x, top))] + marks,
+    base = Obstacles(segments=[((left, lay.xaxis_y), (right, lay.xaxis_y))] + (
+                         [((lay.yaxis_x, bottom), (lay.yaxis_x, top))] if yaxis else []) + marks,
                      boxes=list(obstacles.boxes))
     requests: dict[tuple[str, str], Request] = {}
     for i, v in enumerate(views):
@@ -587,7 +604,7 @@ def _in_polygon(c, pts) -> bool:
 def item_polylines(it: dict, lay: AxesLayout) -> list[list[tuple[float, float]]]:
     """A thing on the axes as screen polylines (unclipped)."""
     t = it["type"]
-    if t == "curve":
+    if t in ("curve", "segments"):
         return [[lay.to_screen(p) for p in piece] for piece in it["pieces"]]
     if t in ("area", "polygon"):
         pts = [lay.to_screen(p) for p in it["points"]]

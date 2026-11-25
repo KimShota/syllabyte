@@ -523,6 +523,8 @@ class Container(_View):
 
 MAX_ITEMS = 12  # things drawn on one set of axes or one figure
 SAMPLES = 120  # points a curve is sampled at
+SPIKE_STEPS = 8  # looks between two samples, for a spike or a break narrower than the sampling
+MAX_SEGMENTS = 64  # in one lines() or intervals()
 MAX_RECTS = 40
 MAX_MATH_LABEL = 8  # characters in a curve's, point's or line's label ("f(x)", "x^2", "y = 2x")
 BIG = 1e6
@@ -555,12 +557,14 @@ def _pieces(f, lo, hi, n=SAMPLES) -> list[list[list[float]]]:
     """f sampled from lo to hi, split where it is undefined or jumps (1/x at 0, tan at pi/2)."""
     xs = [lo + (hi - lo) * i / n for i in range(n + 1)]
     ys = [_value(f, x) for x in xs]
+    xs, ys = _with_spikes(f, xs, ys)
     finite = [y for y in ys if y is not None]
     span = (max(finite) - min(finite)) if finite else 0.0
     pieces, cur = [], []
     for i, (x, y) in enumerate(zip(xs, ys)):
         if y is None or (cur and span and abs(y - cur[-1][1]) > span / 3 and i > 0
-                         and abs(y - cur[-1][1]) > 50 * (hi - lo) / n * max(1.0, abs(y))):
+                         and abs(y - cur[-1][1]) > 50 * (x - cur[-1][0]) * max(1.0, abs(y))
+                         and _breaks(f, cur[-1][0], x)):
             if len(cur) > 1:
                 pieces.append(cur)
             cur = [] if y is None else [[x, y]]
@@ -569,6 +573,78 @@ def _pieces(f, lo, hi, n=SAMPLES) -> list[list[list[float]]]:
     if len(cur) > 1:
         pieces.append(cur)
     return pieces
+
+
+def _breaks(f, a, b) -> bool:
+    """Whether f really jumps between a and b (floor, 1/x, tan), or is only steep there (a narrow spike's side):
+    the change stays in one half each time the gap is halved when it jumps, and shrinks when it is steep."""
+    ya, yb = _value(f, a), _value(f, b)
+    if ya is None or yb is None:
+        return True
+    first = abs(yb - ya)
+    for _ in range(4):
+        m = (a + b) / 2
+        ym = _value(f, m)
+        if ym is None:
+            return True
+        if abs(ym - ya) >= abs(yb - ym):
+            b, yb = m, ym
+        else:
+            a, ya = m, ym
+    return abs(yb - ya) > 0.3 * first  # a straight side keeps 1/16 of it
+
+
+def _with_spikes(f, xs, ys):
+    """The samples, with more where f does something narrower than their spacing. A dip 1/64 wide fell between two
+    of 120 samples and stopped halfway down (the functions of an Analysis counterexample, 2026-11-25): every gap is
+    looked at SPIKE_STEPS times, and one whose middle strays from the straight line gets those points and its exact
+    tip. A pole is left as sampled: its values only grow the closer one looks."""
+    between = [[(a + (b - a) * k / SPIKE_STEPS, _value(f, a + (b - a) * k / SPIKE_STEPS))
+                for k in range(1, SPIKE_STEPS)] for a, b in zip(xs, xs[1:])]
+    seen = [y for y in ys if y is not None] + [y for pts in between for _x, y in pts if y is not None]
+    span = max(seen) - min(seen) if seen else 0.0
+    if span <= 0:
+        return xs, ys
+    outx, outy = [xs[0]], [ys[0]]
+    for a, b, ya, yb, pts in zip(xs, xs[1:], ys, ys[1:], between):
+        whole = ya is not None and yb is not None and all(y is not None for _x, y in pts)
+        line = lambda x, a=a, b=b, ya=ya, yb=yb: ya + (yb - ya) * (x - a) / (b - a)
+        if whole and any(abs(y - line(x)) > 0.02 * span for x, y in pts) and not (
+                abs(yb - ya) > 0.02 * span and all(min(ya, yb) <= y <= max(ya, yb) for _x, y in pts)
+                and _breaks(f, a, b)):  # a jump is drawn as a break, not followed in
+            tips = _tips(f, [(a, ya), *pts, (b, yb)], line)
+            for (x, y), (x1, y1) in zip(tips or [], [*(tips or [])[1:], (b, yb)]):
+                on_line = outy[-1] + (y1 - outy[-1]) * (x - outx[-1]) / (x1 - outx[-1])
+                if abs(y - on_line) > 0.005 * span:  # a spike's straight sides need no points of their own
+                    outx.append(x)
+                    outy.append(y)
+        outx.append(b)
+        outy.append(yb)
+    return outx, outy
+
+
+def _tips(f, row, line):
+    """The points between a gap's two ends, each local high or low moved to its exact place (golden section); None
+    when one runs off to a pole."""
+    out = []
+    for (x0, y0), (x, y), (x1, y1) in zip(row, row[1:], row[2:]):
+        sign = 1 if y > max(y0, y1) else -1 if y < min(y0, y1) else 0
+        if sign:
+            a, b = x0, x1
+            for _ in range(40):
+                p, q = a + (b - a) * 0.382, a + (b - a) * 0.618
+                fp, fq = _value(f, p), _value(f, q)
+                if fp is None or fq is None:
+                    return None
+                a, b = (a, q) if sign * fp > sign * fq else (p, b)
+            m = (a + b) / 2
+            ym = _value(f, m)
+            if ym is None or abs(ym - line(x)) > 3 * max(abs(y - line(x)), 1e-12):
+                return None
+            if sign * ym > sign * y:
+                x, y = m, ym
+        out.append((x, y))
+    return out
 
 
 def _map_point(f, x, y):
@@ -674,22 +750,25 @@ class Axes(_View):
 
     kind = "axes"
 
-    def __init__(self, name, x=None, y=None, title=None, xlabel="x", ylabel="y", equal=False):
+    def __init__(self, name, x=None, y=None, title=None, xlabel="x", ylabel="y", equal=False, yaxis=True):
         super().__init__(name, title)
+        self.yaxis = bool(yaxis)  # False: heights only separate rows (stages of a construction), so no y-axis
         self.x = None if x is None else [_num(x[0]), _num(x[1])]  # None: fitted to what is drawn (bars, points)
         if self.x is not None and not self.x[0] < self.x[1]:
             raise PictureError(f"{name}: x must run from low to high")
         self.y = None if y is None else [_num(y[0]), _num(y[1])]
         if self.y is not None and not self.y[0] < self.y[1]:
             raise PictureError(f"{name}: y must run from low to high")
-        self.xlabel, self.ylabel = _math_label(xlabel), _math_label(ylabel)
+        self.xlabel, self.ylabel = _math_label(xlabel), _math_label(ylabel) if self.yaxis else None
         self.equal = bool(equal)
         self._items: dict[str, dict] = {}
 
     def _put(self, key, item, style, label=None):
         key = str(key)
         if key not in self._items and len(self._items) >= MAX_ITEMS:
-            raise PictureError(f"{self.name}: at most {MAX_ITEMS} things on one set of axes")
+            raise PictureError(f"{self.name}: at most {MAX_ITEMS} things on one set of axes (many segments of one "
+                               "kind are one thing: a.lines(key, [((x0, y0), (x1, y1)), ...]); a scatter is one "
+                               "thing: a.points(key, xs, ys))")
         self._items[key] = {**item, "style": _style(style), "label": _math_label(label)}
 
     def _xrange(self, x=None, what="this"):
@@ -738,6 +817,14 @@ class Axes(_View):
         """The segment from point p to point q (each an (x, y) pair)."""
         self._put(key, {"type": "segment", "points": [[_num(p[0]), _num(p[1])], [_num(q[0]), _num(q[1])]]},
                   style, label)
+
+    def lines(self, key, segments, style=None, label=None):
+        """Many segments, each a ((x0, y0), (x1, y1)) pair, as one thing (a stage of the Cantor set, the pieces of
+        a partition, the parts of a set on the x-axis)."""
+        pieces = [[[_num(p[0]), _num(p[1])], [_num(q[0]), _num(q[1])]] for p, q in segments]
+        if not 1 <= len(pieces) <= MAX_SEGMENTS:
+            raise PictureError(f"{self.name}: {key}: 1-{MAX_SEGMENTS} segments in one lines()")
+        self._put(key, {"type": "segments", "pieces": pieces}, style, label)
 
     def tangent(self, key, f, x0, half=None, style="current", label=None):
         """The tangent to f at x0 (slope by derivative()), drawn `half` either side; returns the slope."""
@@ -855,7 +942,7 @@ class Axes(_View):
         """A scatter of points (x, y), one thing however many points."""
         pts = [[_num(a), _num(b)] for a, b in zip(xs, ys)]
         if not 1 <= len(pts) <= 60:
-            raise PictureError(f"{self.name}: 1-60 points in one scatter")
+            raise PictureError(f"{self.name}: 1-60 points in one scatter (intervals are a.lines(), not points)")
         self._put(key, {"type": "points", "at": pts}, style, label)
 
     def vector(self, key, x, y, origin=(0, 0), style=None, label=None):
@@ -971,7 +1058,7 @@ class Axes(_View):
     def state(self):
         return {"kind": self.kind, "title": self.title, "x": None if self.x is None else list(self.x),
                 "y": None if self.y is None else
-                list(self.y), "xlabel": self.xlabel, "ylabel": self.ylabel, "equal": self.equal,
+                list(self.y), "xlabel": self.xlabel, "ylabel": self.ylabel, "equal": self.equal, "yaxis": self.yaxis,
                 "items": copy.deepcopy(self._items)}
 
 
@@ -2137,8 +2224,8 @@ def numberline(name, lo, hi, step=None, title=None):
     return NumberLine(name, lo, hi, step, title)
 
 
-def axes(name, x=None, y=None, title=None, xlabel="x", ylabel="y", equal=False):
-    return Axes(name, x, y, title, xlabel, ylabel, equal)
+def axes(name, x=None, y=None, title=None, xlabel="x", ylabel="y", equal=False, yaxis=True):
+    return Axes(name, x, y, title, xlabel, ylabel, equal, yaxis)
 
 
 def venn(name, sets, universe=None, title=None):

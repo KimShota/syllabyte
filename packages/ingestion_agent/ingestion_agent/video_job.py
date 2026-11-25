@@ -28,7 +28,7 @@ from assessment_agent.video_app_data import (
 )
 from curriculum_alignment_agent.deck_kus import UploadKU
 from syllabyte_common.llm import CACHE_READ_SHARE, DEFAULT_MODEL, PRICE_PER_MTOK
-from syllabyte_common.models import CourseCorpus, RunManifest, SlideDeck, SlideRef
+from syllabyte_common.models import CourseCorpus, RunManifest, SlideDeck, SlideRef, with_correction
 
 Log = Callable[[str], None]
 # the files the server keeps for a video (apps/server/src/uploads.ts VIDEO_FILES), and where the pipeline wrote them
@@ -77,8 +77,9 @@ def run_video_job(
         script = json.loads(Path(script_path).read_text())
         slides = [by_n[n] for n in source_slide_numbers(script) if n in by_n]
         log(f"video {ku.id}: writing its questions and claims")
+        text, images = slides_material(slides)
         return generate_video_gen(
-            ku, script, {"checkpoint_times": {"segment_idx": checkpoint_segment_index(script)}}, slides_material(slides),
+            ku, script, {"checkpoint_times": {"segment_idx": checkpoint_segment_index(script)}}, (with_correction(ku, text), images),
             model=model, critic_model=critic_model, manifest=manifest, log=log,
         )
 

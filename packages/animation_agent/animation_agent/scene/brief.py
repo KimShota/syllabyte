@@ -133,15 +133,17 @@ code (name and value at most 6 characters each, up to 6), c.unwatch(name=None)."
   - container(name, capacity, level=0, title=None): a vessel drawn to scale with the others; .level, .capacity, \
 .style, x.pour_into(y) (returns the amount poured).""",
     "axes": """\
-  - axes(name, x=None, y=None, title=None, xlabel='x', ylabel='y', equal=False): math, data and charts on axes \
+  - axes(name, x=None, y=None, title=None, xlabel='x', ylabel='y', equal=False, yaxis=True): math, data and charts on axes \
 over x in (lo, hi) (a range is needed for curves; x and y are fitted to what is drawn unless given; equal=True \
-keeps one scale for x and y, for shapes and fields). \
+keeps one scale for x and y, for shapes and fields; yaxis=False leaves the y-axis out, when height only separates \
+rows). \
 Each thing has a key, and drawing it again under the same key changes it in place: a.plot(key, f, style=None, \
 label=None, x=None) a curve of f (a lambda or def; it breaks where f is undefined); a.area(key, f, a, b, g=None, \
 style='visited', label=None) the region between f and g (or the x-axis); a.riemann(key, f, a, b, n, rule='left', \
 style='visited') n rectangles (rule 'left', 'right' or 'mid'), returning their total; a.tangent(key, f, x0, \
 half=None, style='current', label=None), returning the slope; a.line(key, p, q, style=None, label=None) a segment \
-between two (x, y) points; a.point(key, x, y, label=None, style='current'); a.field(key, F, n=7) arrows of \
+between two (x, y) points; a.lines(key, [((x0, y0), (x1, y1)), ...], style=None, label=None) up to 64 segments as \
+one thing (a stage of a Cantor set, the parts of a set on the x-axis, a partition); a.point(key, x, y, label=None, style='current'); a.field(key, F, n=7) arrows of \
 F(x, y) -> (u, v); a.contour(key, F, level, label=None) the curve F(x, y) = level; a.vector(key, x, y, \
 origin=(0, 0), style=None, label=None) an arrow; a.polygon(key, points, style=None, fill=True, label=None); \
 a.curve(key, fx, fy, t=(0, 1)) the curve (fx(t), fy(t)); a.polar(key, r, t=(0, 2*pi)) the curve r = r(theta). \
@@ -154,10 +156,10 @@ Data: a.bars(key, heights, x=None, labels=None, style='visited', values=False, b
 names each bar on the x-axis, at most 8 characters; values=True writes each height on its bar; base=[...] stands \
 each bar on top of another series: stacked bars), returning the total; a.histogram(key, data, bins=8, \
 range=None) bars counting the data in equal bins, returning the counts; a.points(key, xs, ys, style='current', \
-label=None) a scatter (one thing however many points); a.boxplot(key, data, x=1, name=None) a box plot computed \
+label=None) a scatter (one thing however many points, at most 60); a.boxplot(key, data, x=1, name=None) a box plot computed \
 from the data (quartiles, whiskers, outliers; name labels it on the x-axis), returning (q1, median, q3); \
 a.errors(key, xs, ys, err) points with error bars (a confidence interval). a.mark(key, style), a.remove(key). \
-At most 12 things; a label is at most 8 characters (x^2 shows as x²) and goes beside its thing, so label a \
+At most 12 things; a label is at most 8 characters (x^2 shows as x², x_n as xₙ) and goes beside its thing, so label a \
 level curve with just its level ('4'). A label with no clear place is left out, so let the lines say what matters \
 and keep labels few.""",
     "space": """\
@@ -305,7 +307,12 @@ the w-plane) with the grid sent through it; symmetries of a polygon -> geometry 
 an address split into fields (paging, caches, subnets, IEEE floats) -> one tape with field() brackets, the table \
 it indexes beside it, and the number it builds; a game tree, a recursion or a DOM -> nodes tree; threads \
 interleaving -> timeline blocks labelled with their step ('load', 'add', 'store'); a cobweb, Newton or gradient \
-descent -> the curve, the steps drawn on it, and each x_k labelled; a heat map -> the hot side where the slide puts it.
+descent -> the curve, the steps drawn on it, and each x_k labelled; a heat map -> the hot side where the slide puts it; a set built in stages (a Cantor set, nested intervals, \
+bisection, a refined partition) -> axes(..., yaxis=False), one a.lines() per stage in its own row, each row under \
+the last and labelled (C_0, C_1...), what a stage removes in red just before the next row appears.
+  - A picture is an argument: lengths, areas and positions on it must be true of what the lines claim. If a line \
+says one thing is longer, steeper or bigger than another, draw it so, with numbers that satisfy it; where a value \
+only approximates another, let code compute both and show both; a point said to be on a curve is on it.
   - Put every number and word the caption relies on into the picture: a label beside the point, an entry in the \
 table, a field, a watch() chip, a formula line (the row operation 'R2 - 4R1', a degree beside each vertex, 'hit' or \
 'miss', 't = 0.1' beside its curve, a term number on a node). A caption that names a value the picture doesn't show \

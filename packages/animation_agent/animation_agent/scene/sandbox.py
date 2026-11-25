@@ -3,7 +3,7 @@ Runs a picture program (scene/api.py) and returns its snapshots, or the error to
 
 The program is model-written code, so it is checked and run apart from the pipeline:
   - statically: no imports, no names or attributes starting with "_" (the usual way out of a restricted
-    namespace), no more than MAX_SOURCE characters;
+    namespace; a lone _ is a loop variable), no more than MAX_SOURCE characters;
   - in a separate Python process (-I: no site packages, no current directory) with only pure builtins, the api's
     functions, a CPU limit, and a wall-clock timeout. It can't open files or the network: open, __import__ and
     the like aren't in its builtins, and import statements are refused before it runs.
@@ -78,7 +78,7 @@ def check_source(source: str) -> str | None:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             return f"line {node.lineno}: no imports; everything the program needs is already defined"
         name = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else None
-        if name and name.startswith("_"):
+        if name and name.startswith("_") and not (name == "_" and isinstance(node, ast.Name)):  # for _ in range(3)
             return f"line {node.lineno}: names starting with _ aren't allowed ({name})"
     return None
 

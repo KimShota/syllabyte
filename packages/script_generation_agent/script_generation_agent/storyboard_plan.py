@@ -200,6 +200,9 @@ what holds instead.
   - "The picture stays as it is" means the line can talk about the picture before it.
   - A beat that writes a step of the working (a formula's next line) says that step: what it does and what it \
 gives ("expand: one minus r squared, times r, is r minus r cubed"), never only its result.
+  - A step of a proof says its reason, not only its result ("the remainder is smaller than d, so d can't go into it \
+again"), and a feedback line answers the very question that was asked.
+  - Subscripts are said plainly, "x n", "a one", never written x_n.
   - Each line says its point once, and right: never a line that corrects itself. Keep to each beat's word range: \
 the whole script must come to {min_words}-{max_words} words.
   - Every segment cites the slides its lines come from (`source_refs`).
@@ -232,6 +235,16 @@ def writer_system_prompt(level: int, prereq_titles: list[str] | None, *, explain
         + _WRITE_EXAMPLE_NOTE
         + example
     )
+
+
+def _a_little_long(problem: str) -> bool:
+    """Whether the only fault is a line a few words over the limit: after the rewrite it is kept, as a script over its
+    word limit is. A 34-word line (the limit is 32) failed a whole video, and its retry paid for it again."""
+    m = re.search(r"has (\d+) words, max (\d+) \(one sentence per beat\)", problem)
+    return bool(m) and int(m.group(1)) <= int(m.group(2)) + LONG_LINE_SLACK
+
+
+LONG_LINE_SLACK = 8
 
 
 class LineBeat(BaseModel):
@@ -529,7 +542,7 @@ def write_storyboard_planned(
         written = _with_lines(script, lines, plan)
         _log(ku.id, fix_slang(written, plan, (explainer, peer)))
         found = validate_dialogue(written)
-        problems = [p for p in found if not _over_limit(p, written)]
+        problems = [p for p in found if not _over_limit(p, written) and not (attempt and _a_little_long(p))]
         if len(problems) < len(found):
             _log(ku.id, [f"kept at {written.word_count} words, over the limit"])
         if not problems:
@@ -555,7 +568,8 @@ def write_storyboard_planned(
         _log(ku.id, [f"segment {s} beat {b + 1}: {why}" for (s, b), why in unsaid.items()])
         notes = {**unsaid, **(notes or {})}
     script = match_lines(best, ku_id=ku.id, model=model, manifest=manifest, allowed=allowed, segments=segments,
-                         accept=lambda s: not [p for p in validate_dialogue(s) if not _over_limit(p, s)], notes=notes)
+                         accept=lambda s: not [p for p in validate_dialogue(s)
+                                               if not _over_limit(p, s) and not _a_little_long(p)], notes=notes)
     # a line that cheers its answer ("that tracks") keeps the cheer only if its picture shows that answer; on a
     # copy, since match_lines may hand back `best` itself and a changed line must be spoken again below
     script = script.model_copy(deep=True)

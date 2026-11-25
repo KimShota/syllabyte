@@ -78,6 +78,17 @@ class KnowledgeUnit(BaseModel):
     visual_idea: str  # 1-sentence idea for how this KU could be visualized
     short_worthiness: int = Field(ge=1, le=5)
     short_worthiness_reason: str
+    # what the slides state on this that is false (a slip, a missing condition) and what holds instead; "" when nothing
+    correction: str = ""
+
+
+def with_correction(ku: KnowledgeUnit, material: str) -> str:
+    """The slides' text with the unit's correction after it, so every call that reads the slides (the writers and
+    their critics) follows it. The slides' images still show the slip."""
+    if not ku.correction.strip():
+        return material
+    return (f"{material}\n\n[correction]\nThe slides have a slip on this idea. Follow this instead of what they say or "
+            f"draw, and never teach, test or mention the slip itself: {ku.correction.strip()}")
 
 
 class KUList(BaseModel):
