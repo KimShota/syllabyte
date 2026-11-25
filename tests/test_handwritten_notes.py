@@ -211,3 +211,17 @@ def test_where_finds_exact_intervals():
     assert A.where(lambda x: x > 1, 0, 3) == [(pytest.approx(1), 3)]
     assert A.where(lambda x: 1 / x > 0, 0, 1) == [(pytest.approx(0, abs=1e-9), 1)]
     assert A.where(lambda x: False, 0, 1) == []
+
+
+def test_only_a_short_first_name_stands_at_a_rows_left():
+    result = run_program("""
+a = axes('a', x=(0, 1), y=(-2, 0.6), yaxis=False)
+a.lines('c0', [((0, 0), (1, 0))], label='C_0')
+a.lines('gone', [((0.33, 0), (0.66, 0))], label='gap', style='red')
+a.lines('c1', [((0, -1), (0.33, -1)), ((0.66, -1), (1, -1))], label='1/3..2/3')
+snap('s')
+""")
+    lay = plan_groups(result.snapshots, 3.9, 4.8, 2.4)[0][1].math["a"]
+    left = [key for (key, _t), c in lay.labels.items() if c[0] < lay.box[0]]
+    assert left == ["c0"]
+    assert lay.box[0] < -1.2  # no wide margin

@@ -406,6 +406,7 @@ def _ranges(views: list[dict]) -> tuple[tuple[float, float], tuple[float, float]
     return x, (lo - pad, hi + (hi - lo) * (0.24 if valued else 0.06))  # room above a bar for its value
 
 
+MAX_ROW_NAME = 4  # characters
 ROW_GAP = 0.29  # between two rows' labels (a label is 0.28 tall): the margin they stand in has nothing else in it
 
 
@@ -419,8 +420,11 @@ def _rows(views: list[dict]) -> dict[tuple[str, str], float]:
         for key, it in v["items"].items():
             if it["type"] == "segments" and it.get("label"):
                 ys = {round(p[1], 9) for piece in it["pieces"] for p in piece}
-                if len(ys) == 1:
-                    out[(key, it["label"])] = ys.pop()
+                y = ys.pop()
+                # a row has one name, and a short one: "1/3..2/3" on a row already named C0 gets a place on the row
+                if not ys and len(pretty(it["label"])) <= MAX_ROW_NAME and y not in (
+                        h for k, h in out.items() if k != (key, it["label"])):
+                    out[(key, it["label"])] = y
     return out
 
 
