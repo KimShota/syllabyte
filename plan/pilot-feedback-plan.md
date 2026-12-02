@@ -51,7 +51,8 @@ short swipeable format.
         shows the questions being written (real progress), then "Take the quick check to unlock your
         videos", the three steps, and the lecture's topic titles (titles only: summaries could give
         answers away).
-  - [ ] After the check: real progress while the videos are made (the done screen's bar is a timer).
+  - [x] After the check: progress while the videos are made: dropped (decided 2026-12-02, not
+        needed; the done screen keeps its timed bar).
 
 ## Next
 
