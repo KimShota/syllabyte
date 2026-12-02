@@ -1,4 +1,5 @@
 /** Helpers for the report form (app/report.tsx). */
+import { questionParts, texPlain } from "@syllabyte/core/questionContent";
 
 /** "1:05" or "65" as seconds; "" is no time (null); anything else is not a time (undefined). */
 export function parseClock(s: string): number | null | undefined {
@@ -15,7 +16,10 @@ export function formatClock(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** A question's stem on one card: code blocks and runs of spaces folded, so the picker stays short. */
+/** A question's stem on one card: code blocks and runs of spaces folded and maths as plain Unicode (texPlain), so
+ * the picker stays short. */
 export function stemPreview(stem: string): string {
-  return stem.replace(/```[\s\S]*?(```|$)/g, " [code] ").replace(/\s+/g, " ").trim();
+  const folded = stem.replace(/```[\s\S]*?(```|$)/g, " [code] ");
+  return questionParts(folded).map((p) => (p.kind === "math" || p.kind === "displayMath" ? texPlain(p.text) : p.kind === "inlineCode" ? `\`${p.text}\`` : p.text))
+    .join("").replace(/\s+/g, " ").trim();
 }

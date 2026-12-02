@@ -94,6 +94,36 @@ _UNSEEN_MATERIAL = re.compile(r"\b(?:the|this|that|these)\s+(?:[\w-]+\s+){0,2}?s
 # a sentence that ends cleanly: one full stop, question mark or exclamation mark, then at most a closing quote or bracket
 _CLEAN_END = re.compile(r"[^.?!][.?!][\"'”’)\]]?$")
 
+# LaTeX maths as the app reads it (packages/core/src/questionContent.ts): code first, then $$…$$, then $…$ on one
+# line, opened by a non-space and closed by a non-space that no digit follows. \$ is a literal dollar.
+_CODE = re.compile(r"```[\s\S]*?(?:```|$)|`[^`\r\n]+`")
+_MATH = re.compile(r"\$\$([\s\S]+?)\$\$|\$(?=\S)((?:\\.|[^$\\\r\n])+?)(?<=\S)\$(?!\d)")
+_COMMAND = re.compile(r"\\[A-Za-z]+")
+# a $ that looks like it opens maths (a letter, backslash or brace after it) but never closes
+_OPEN_DOLLAR = re.compile(r"\$(?=[A-Za-z\\{(])")
+
+
+def latex_problems(text: str) -> list[str]:
+    """Maths the app would show as raw LaTeX: commands outside dollar signs, a dollar sign that never closes, or
+    unbalanced braces inside one formula."""
+    out = []
+    prose = _CODE.sub(" ", text).replace("\\$", " ")
+    formulas = [a or b for a, b in _MATH.findall(prose)]
+    outside = _MATH.sub(" ", prose)
+    if cmds := sorted(set(_COMMAND.findall(outside))):
+        out.append(f"LaTeX outside dollar signs ({', '.join(cmds)}); put every formula between $ signs")
+    elif _OPEN_DOLLAR.search(outside):
+        out.append("a $ that opens a formula but never closes; end every formula with $ (a literal dollar sign is \\$)")
+    for f in formulas:
+        depth = 0
+        for c in re.sub(r"\\.", "", f):
+            depth += {"{": 1, "}": -1}.get(c, 0)
+            if depth < 0:
+                break
+        if depth:
+            out.append(f"unbalanced braces in ${f}$")
+    return out
+
 
 def mcq_problems(m: BankMCQ) -> list[str]:
     """What the code can see is wrong with a pre-check question, worded as instructions for the rewrite. The student
@@ -117,6 +147,9 @@ def mcq_problems(m: BankMCQ) -> list[str]:
     for name, text in (("explanation", m.explanation), ("hint", m.hint)):
         if text is not None and not _CLEAN_END.search(text.strip()):
             out.append(f"the {name} must be complete sentences ending in one full stop or question mark, with nothing after it")
+    parts = [("the stem", m.stem), *((f"option {'ABC'[i]}", o) for i, o in enumerate(m.options)),
+             ("the explanation", m.explanation), ("the hint", m.hint)]
+    out += [f"{name} has {p}" for name, text in parts if text for p in latex_problems(text)]
     return out
 
 

@@ -181,6 +181,29 @@ class TestPrecheckQuestions:
         m.stem, m.options, m.correct_index = stem, options, 0
         assert mcq_problems(m) == []
 
+    def test_latex_maths_between_dollar_signs_is_fine(self):
+        m = mcq()
+        m.stem = "Does $\\int_1^\\infty \\frac{1}{x^2}\\,dx$ converge for $p = 2$? It costs \\$5 or $5.\n$$ \\lim_{t \\to \\infty} F(t) $$\nWhich?"
+        m.options = ["$\\frac{1}{2}$", "It diverges", "$\\{1, 2\\}$"]
+        m.explanation = "The limit of $1 - \\frac{1}{t}$ is $1$."
+        assert mcq_problems(m) == []
+
+    def test_latex_the_app_would_show_raw_is_sent_back(self):
+        m = mcq()
+        m.stem = "Does \\int_1^\\infty \\frac{1}{x^2} dx converge?"
+        assert mcq_problems(m) == ["the stem has LaTeX outside dollar signs (\\frac, \\infty, \\int); put every formula between $ signs"]
+        m = mcq()
+        m.options = ["$x^2", "x", "0"]
+        assert mcq_problems(m) == ["option A has a $ that opens a formula but never closes; end every formula with $ (a literal dollar sign is \\$)"]
+        m = mcq()
+        m.explanation = "It is $\\frac{1}{2$."
+        assert mcq_problems(m) == ["the explanation has unbalanced braces in $\\frac{1}{2$"]
+
+    def test_latex_inside_code_is_code(self):
+        m = mcq()
+        m.stem = "What does `printf(\"\\n$x\")` print?\n```c\nint y = x / 2; // \\frac\n```\nWhich?"
+        assert mcq_problems(m) == []
+
     def test_code_is_not_counted_as_prose(self):
         m = mcq()
         m.stem = "In Python 3:\n```python\nvalues = [" + ", ".join(["1"] * 100) + "]\n```\nWhat is len(values)?"

@@ -31,6 +31,13 @@ short swipeable format.
       go into the primer. (P3, P5)
 - [ ] Rebuild the script structure (see decision above). (P2, P3, P6)
 - [ ] Render all math in LaTeX: pre-check, on-screen visuals, subtitles. (P2, P3, P6)
+  - [x] App: questions, options and explanations render `$…$` / `$$…$$` with MathJax → SVG on the
+        phone (pre-check, in-video checks, misconception checks, missed-question list). Old Unicode
+        questions still show as before.
+  - [x] Question writer writes maths in LaTeX; a code check sends back LaTeX the app would show raw.
+  - [ ] Live check of the writer's LaTeX (blocked 2026-12-02: API credit balance too low).
+  - [ ] Video on-screen labels (plain text today, e.g. "ln t").
+  - [ ] Subtitles: captions show the spoken words, so they hold no formulas; nothing to render.
 - [ ] Learner controls: rigor (intuitive ↔ formal), tone (casual ↔ technical),
       format (dialogue ↔ single-voice lecture); default inferred from the
       pre-check. (P1, P2, P4, P6)
