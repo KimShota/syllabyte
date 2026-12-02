@@ -153,6 +153,10 @@ export function createBackend(o: BackendOptions) {
     async verifyEmailLink(ticket: string): Promise<SignedIn & { email: string }> {
       return (await request("/api/auth/verify-link", { ticket }, false)) as unknown as SignedIn & { email: string };
     },
+    /** The App Review account's sign-in. Throws an ApiError (401) for a wrong email or password. */
+    async signInWithPassword(email: string, password: string): Promise<SignedIn & { email: string }> {
+      return (await request("/api/auth/password", { email, password }, false)) as unknown as SignedIn & { email: string };
+    },
     /** Emails a sign-in code. Always succeeds from the caller's side: the server never says who is enrolled. */
     async requestCode(email: string): Promise<void> {
       await request("/api/auth/request-code", { email }, false);

@@ -166,6 +166,15 @@ export function createApp({ db, auth, runner, courses, uploads, workerToken, cor
     return c.json({ token: ok.token, role: ok.user.role, participant_code: ok.user.participant_code, study_participant: auth.isStudyParticipant(ok.user.id) });
   });
 
+  // App Review's account (Auth.enableReviewLogin): every other email is turned down, as is everyone when it is off
+  app.post("/api/auth/password", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const { email, password } = await json(c);
+    const ok = typeof email === "string" && typeof password === "string" ? auth.verifyReviewPassword(email, password) : null;
+    if (!ok) return c.json({ error: "That email and password didn't work." }, 401);
+    return c.json({ token: ok.token, email: ok.user.email, role: ok.user.role, participant_code: ok.user.participant_code, study_participant: auth.isStudyParticipant(ok.user.id) });
+  });
+
   // ---- everything below needs a session
   const needUser = async (c: Context<Env>, next: () => Promise<void>) => {
     const header = c.req.header("Authorization") ?? "";

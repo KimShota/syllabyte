@@ -53,7 +53,14 @@ from the repository root on the laptop.
 8. **You: the app build.** An Apple Developer account, then from `apps/mobile`: `npx eas-cli@latest build -p ios
    --profile production` and `npx eas-cli@latest submit -p ios --profile production`. Invite yourself in TestFlight
    first; external testers need Apple's one-time beta review.
-9. **Check it end to end with your laptop closed:** sign in from the TestFlight build, upload a syllabus and slides,
+9. **Give Apple's reviewer a way in.** The reviewer can't open a sign-in link emailed to someone else, so one account
+   signs in with a password instead: on the API droplet, `bash /opt/syllabyte/apps/server/deploy/set-review-login.sh`.
+   It shows the email and a new password once; put them in App Store Connect under TestFlight > Test Information >
+   Sign-in information, with a note: "Tap Sign in, then 'App Review? Sign in with a password'." Every other account is
+   turned down on that route, and the review account is never treated as a study participant (no research consent).
+   Before submitting, sign in as it once yourself and upload a sample syllabus and slides, so the reviewer finds a
+   course with questions and videos rather than an empty upload screen.
+10. **Check it end to end with your laptop closed:** sign in from the TestFlight build, upload a syllabus and slides,
    answer a check, and watch a video arrive. Profile should say "Study server · api.syllabyte.app".
 
 Still to do before participants (not covered by these scripts): nightly database backups off the droplet, the

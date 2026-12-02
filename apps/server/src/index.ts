@@ -33,6 +33,17 @@ const db = openDb(process.env.SYLLABYTE_DB ?? "data/syllabyte.db");
 const mailer = resendKey ? resendMailer(resendKey, process.env.MAIL_FROM ?? "SyllaByte <signin@syllabyte.app>") : consoleMailer;
 const semesterStart = process.env.SYLLABYTE_SEMESTER_START ? new Date(process.env.SYLLABYTE_SEMESTER_START).getTime() : undefined;
 const auth = new Auth(db, mailer, secret);
+// the password sign-in for Apple's App Review (Auth.enableReviewLogin): on only when both settings are given
+const reviewEmail = process.env.SYLLABYTE_REVIEW_EMAIL, reviewPassword = process.env.SYLLABYTE_REVIEW_PASSWORD;
+if (reviewEmail || reviewPassword) {
+  try {
+    auth.enableReviewLogin(reviewEmail ?? "", reviewPassword ?? "");
+    console.log(`App Review sign-in is on for ${reviewEmail}.`);
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exit(1);
+  }
+}
 const courses = new Courses(db);
 // U16's caps; the researcher can raise them
 const cap = (name: string, fallback: number) => (process.env[name] ? Number(process.env[name]) : fallback);

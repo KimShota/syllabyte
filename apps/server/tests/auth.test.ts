@@ -96,3 +96,58 @@ describe("cors", () => {
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
   });
 });
+
+describe("App Review's password sign-in", () => {
+  const PASSWORD = "correct-horse-battery-staple";
+
+  it("is off unless the server names the account", async () => {
+    const s = makeServer();
+    s.auth.addToAllowlist("review@syllabyte.app", "student");
+    expect((await s.post("/api/auth/password", { email: "review@syllabyte.app", password: PASSWORD })).status).toBe(401);
+  });
+
+  it("refuses a short password or an address that isn't an email", () => {
+    const s = makeServer();
+    expect(() => s.auth.enableReviewLogin("review@syllabyte.app", "short")).toThrow(/at least 16/);
+    expect(() => s.auth.enableReviewLogin("review", PASSWORD)).toThrow(/email/);
+  });
+
+  it("gives a working student session that is never a study participant's", async () => {
+    const s = makeServer();
+    s.auth.enableReviewLogin("Review@SyllaByte.app", PASSWORD);
+    const res = await s.post("/api/auth/password", { email: " review@syllabyte.APP ", password: PASSWORD });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { token: string; email: string; role: string; study_participant: boolean };
+    expect(body).toMatchObject({ email: "review@syllabyte.app", role: "student", study_participant: false });
+    const me = await s.app.request("/api/session", { headers: { Authorization: `Bearer ${body.token}` } });
+    expect(await me.json()).toMatchObject({ email: "review@syllabyte.app", study_participant: false });
+  });
+
+  it("turns down a wrong password, and any other account even with the right one", async () => {
+    const s = makeServer();
+    s.auth.enableReviewLogin("review@syllabyte.app", PASSWORD);
+    s.auth.addToAllowlist("ann@nyu.edu", "student");
+    expect((await s.post("/api/auth/password", { email: "review@syllabyte.app", password: PASSWORD + "x" })).status).toBe(401);
+    expect((await s.post("/api/auth/password", { email: "ann@nyu.edu", password: PASSWORD })).status).toBe(401);
+    expect((await s.post("/api/auth/password", { email: "review@syllabyte.app" })).status).toBe(401);
+  });
+
+  it("stops after 10 wrong passwords in an hour, then works again", async () => {
+    let now = 1_000_000;
+    const s = makeServer({ clock: () => now });
+    s.auth.enableReviewLogin("review@syllabyte.app", PASSWORD);
+    for (let i = 0; i < 10; i++) await s.post("/api/auth/password", { email: "review@syllabyte.app", password: `wrong-${i}` });
+    expect((await s.post("/api/auth/password", { email: "review@syllabyte.app", password: PASSWORD })).status).toBe(401);
+    now += 3600_000 + 1;
+    expect((await s.post("/api/auth/password", { email: "review@syllabyte.app", password: PASSWORD })).status).toBe(200);
+  });
+
+  it("keeps the same identity on the next sign-in, and doesn't count other emails' guesses", async () => {
+    const s = makeServer();
+    s.auth.enableReviewLogin("review@syllabyte.app", PASSWORD);
+    for (let i = 0; i < 12; i++) await s.post("/api/auth/password", { email: "someone@nyu.edu", password: `guess-${i}` });
+    const a = (await (await s.post("/api/auth/password", { email: "review@syllabyte.app", password: PASSWORD })).json()) as { participant_code: string };
+    const b = (await (await s.post("/api/auth/password", { email: "review@syllabyte.app", password: PASSWORD })).json()) as { participant_code: string };
+    expect(b.participant_code).toBe(a.participant_code);
+  });
+});

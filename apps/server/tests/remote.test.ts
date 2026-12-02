@@ -67,6 +67,17 @@ describe("the phone's backend client", () => {
     expect((await p.backend.api.getMe()).participant_code).toBe(result.participant_code);
   });
 
+  it("signs App Review in with a password, without giving research consent", async () => {
+    const s = makeServer();
+    const p = phone(s);
+    s.auth.enableReviewLogin("review@syllabyte.app", "correct-horse-battery-staple");
+    await expect(p.backend.signInWithPassword("review@syllabyte.app", "wrong-password-here")).rejects.toMatchObject({ status: 401 });
+    const result = await p.backend.signInWithPassword("review@syllabyte.app", "correct-horse-battery-staple");
+    expect(result).toMatchObject({ email: "review@syllabyte.app", role: "student", study_participant: false });
+    p.setToken(result.token);
+    expect((await p.backend.api.getMe()).consent).toBeNull();
+  });
+
   it("signs in with an emailed code and then calls the Api like the mock", async () => {
     const s = makeServer();
     const p = phone(s);

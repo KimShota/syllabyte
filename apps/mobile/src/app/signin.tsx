@@ -8,7 +8,7 @@ import { Button } from "@/components/Button";
 import { IconButton } from "@/components/Header";
 import { T } from "@/components/T";
 import { resetPrefs } from "@/state/app";
-import { requestSignInLink, useSession, verifySignInLink } from "@/state/session";
+import { requestSignInLink, signInWithPassword, useSession, verifySignInLink } from "@/state/session";
 import { colors, fonts, radius, shadow } from "@/theme/tokens";
 
 const looksLikeEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
@@ -16,7 +16,11 @@ const signInError = (error: unknown) => error instanceof ApiError && error.statu
   ? "Can't reach the server. Check your connection and try again."
   : error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
-/** Sign up with a new email or sign in to an existing account, then follow the email verification link. */
+/**
+ * Sign up with a new email or sign in to an existing account, then follow the email verification link. Apple's App
+ * Review can't open a link emailed to someone else, so it signs in with the email and password from the review notes
+ * instead (the server's SYLLABYTE_REVIEW_EMAIL; every other account is turned down there).
+ */
 export default function SignIn() {
   const insets = useSafeAreaInsets();
   const { status } = useSession();
@@ -29,6 +33,8 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [withPassword, setWithPassword] = useState(false);
+  const [password, setPassword] = useState("");
 
   useEffect(() => {
     // Wait for saved-session loading so it cannot overwrite the new session. Redeem a ticket only once per mount.
@@ -58,6 +64,28 @@ export default function SignIn() {
     }
   }
 
+  async function passwordSignIn() {
+    if (!looksLikeEmail(email) || !password || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await signInWithPassword(email, password);
+      resetPrefs();
+      router.replace("/");
+    } catch (cause) {
+      // the client reports any 401 as "Sign in again", which says nothing here
+      setError(cause instanceof ApiError && cause.status === 401 ? "That email and password didn't work." : signInError(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function switchToPassword(on: boolean) {
+    setWithPassword(on);
+    setPassword("");
+    setError(null);
+  }
+
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom + 8 }]}>
       <View style={styles.topBar}>
@@ -67,10 +95,11 @@ export default function SignIn() {
         <View style={styles.header}>
           <Image source={require("../../assets/icon.png")} style={styles.logo} accessibilityIgnoresInvertColors />
           <T variant="titleMobile" style={{ fontFamily: fonts.extraBold, textAlign: "center" }} accessibilityRole="header">
-            {verifying ? "Signing you in…" : step === "email" ? signingUp ? "Create your account" : "Sign in to SyllaByte" : signingUp ? "Verify your email" : "Check your email"}
+            {verifying ? "Signing you in…" : withPassword ? "Sign in for App Review" : step === "email" ? signingUp ? "Create your account" : "Sign in to SyllaByte" : signingUp ? "Verify your email" : "Check your email"}
           </T>
           <T variant="body" color="#606474" style={{ textAlign: "center", marginTop: 8, maxWidth: 320, fontFamily: fonts.medium }}>
             {verifying ? "Verifying your sign-in link."
+              : withPassword ? "Use the email and password from the App Review notes."
               : step === "email" ? signingUp ? "Enter your email. We'll send a link to create your account." : "Enter your account email. We'll send a sign-in link."
               : signingUp ? `Check ${email.trim()} for a verification link. Open it to finish creating your account. The link lasts 10 minutes.`
               : `If ${email.trim()} has an account, we've sent a sign-in link. The link works once and lasts 10 minutes.`}
@@ -78,7 +107,40 @@ export default function SignIn() {
         </View>
 
         <View style={styles.card}>
-          {step === "email" && !verifying ? (
+          {withPassword && !verifying ? (
+            <>
+              <T variant="caption" color={colors.onSurfaceVariant} style={styles.label}>Email</T>
+              <TextInput
+                accessibilityLabel="Email"
+                value={email}
+                onChangeText={setEmail}
+                autoCapitalize="none"
+                autoComplete="email"
+                autoCorrect={false}
+                keyboardType="email-address"
+                textContentType="username"
+                placeholder="you@example.com"
+                placeholderTextColor={colors.outline}
+                returnKeyType="next"
+                style={styles.input}
+              />
+              <T variant="caption" color={colors.onSurfaceVariant} style={styles.label}>Password</T>
+              <TextInput
+                accessibilityLabel="Password"
+                value={password}
+                onChangeText={setPassword}
+                autoCapitalize="none"
+                autoComplete="password"
+                autoCorrect={false}
+                secureTextEntry
+                textContentType="password"
+                returnKeyType="go"
+                onSubmitEditing={() => void passwordSignIn()}
+                style={styles.input}
+              />
+              <Button label={busy ? "Signing in…" : "Sign in"} disabled={!looksLikeEmail(email) || !password || busy} onPress={() => void passwordSignIn()} trailingIcon="arrow-forward" />
+            </>
+          ) : step === "email" && !verifying ? (
             <>
               <T variant="caption" color={colors.onSurfaceVariant} style={styles.label}>Email</T>
               <TextInput
@@ -110,6 +172,13 @@ export default function SignIn() {
           )}
           {error ? <T variant="caption" color={colors.error} accessibilityRole="alert">{error}</T> : null}
         </View>
+        {!verifying && !signingUp && (withPassword || step === "email") ? (
+          <Pressable accessibilityRole="button" onPress={() => switchToPassword(!withPassword)} disabled={busy} hitSlop={8} style={styles.review}>
+            <T variant="caption" color={colors.onSurfaceVariant} style={{ fontFamily: fonts.medium }}>
+              {withPassword ? "Use an email link instead" : "App Review? Sign in with a password"}
+            </T>
+          </Pressable>
+        ) : null}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -143,4 +212,5 @@ const styles = StyleSheet.create({
     color: colors.onSurface,
   },
   links: { flexDirection: "row", justifyContent: "space-between", marginTop: 4 },
+  review: { alignSelf: "center", marginTop: 20, padding: 4 },
 });
