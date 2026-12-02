@@ -72,7 +72,7 @@ export function refreshCourse(): Promise<MyCourseView | null> {
         const course = (await api.getMe()).course;
         const [videos, list] = await Promise.all([loadVideos(course), courseCalls.list().catch(() => [])]);
         const key = JSON.stringify([
-          course.id, course.kus.map((k) => [k.id, k.title, k.short_title, k.lecture_n, k.video_id]), next.course.lectures,
+          course.id, course.kus.map((k) => [k.id, k.title, k.short_title, k.teaser, k.lecture_n, k.video_id]), next.course.lectures,
           [...videos].map(([id, v]) => [id, v.video_url, v.duration_s]), list,
         ]);
         if (key !== shownKey) {

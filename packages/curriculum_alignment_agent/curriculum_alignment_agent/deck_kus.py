@@ -8,6 +8,7 @@ from the later lectures' KUs back to it; it never changes a KU.
 
 from __future__ import annotations
 
+import re
 import sys
 
 from pydantic import BaseModel, Field
@@ -161,6 +162,53 @@ def check_kus(kus: list[UploadKU], deck: SlideDeck, *, model: str = CHECK_MODEL,
             print(f"[check_kus] {k.id}: corrected: {c.correction[:300]}", file=sys.stderr, flush=True)
         done.append(k.model_copy(update=new))
     return done
+
+
+class KuTeaser(BaseModel):
+    id: str
+    teaser: str = Field(description="one plain sentence, at most 15 words: what question or idea the topic is about")
+
+
+class KuTeasers(BaseModel):
+    teasers: list[KuTeaser]
+
+
+TEASER_SYSTEM = """You write the one-line blurbs a student reads about a lecture's topics while waiting to take a short quiz on them. The quiz finds out what the student already knows, so a blurb must not teach: it says what a topic is ABOUT, never what it SAYS.
+
+For each topic write one plain sentence of at most 15 words that names the question it answers or the idea it is about, in everyday words a student who has not seen it yet understands. For example, for Markov's inequality: "How much knowing only the average tells you about the chance of a very large value."
+
+A blurb must not contain: a formula, symbol, number or variable name; the topic's result, rule, definition or answer, even in words ("the chance is at most the mean divided by a"); a worked example or its outcome; which option is right in a comparison; or a hint that would help answer a question on it. Asking the question ("When does ...?", "How ...?") is fine; answering it is not.
+Return one blurb per topic, with its id, in order."""
+
+# a blurb with one of these is a formula or a result, so it is not shown; one that states a result in words gets past
+# this and only the prompt stops it
+_TEASER_LEAK = re.compile(r"[0-9=<>≤≥≠≈±√∑∏∫^$\\|∈∉⊂⊆∀∃→⇒/\[\]{}_²³·×÷∞]")
+TEASER_MAX_CHARS = 140
+
+
+def write_teasers(kus: list[EarlierKu | UploadKU], *, model: str = DEFAULT_MODEL, manifest: RunManifest | None = None) -> dict[str, str]:
+    """A one-line blurb per KU, by id, for the lecture page while its check's questions are written (pilot feedback
+    2026-12): what the topic is about, never its content, since the check that follows measures what the student
+    already knows. A blurb that fails the leak screen, and every one when the call fails, is left out: the page then
+    shows the title alone."""
+    if not kus:
+        return {}
+    listing = "\n\n".join(f"id: {k.id}\ntitle: {k.title}\nwhat it teaches (do not reveal): {k.summary}" for k in kus)
+    try:
+        out = structured(schema=KuTeasers, content=[text_block(f"=== TOPICS ===\n{listing}\n\nWrite the blurbs now.")],
+                         system=TEASER_SYSTEM, stage="write_teasers", model=model, max_tokens=4000, manifest=manifest)
+    except Exception as e:
+        print(f"[write_teasers] the call failed, no blurbs: {e}", file=sys.stderr, flush=True)
+        return {}
+    ids = {k.id for k in kus}
+    kept: dict[str, str] = {}
+    for t in out.teasers:
+        text = " ".join(t.teaser.split())
+        if t.id not in ids or not text or len(text) > TEASER_MAX_CHARS or _TEASER_LEAK.search(text):
+            print(f"[write_teasers] {t.id}: left out: {text[:200]!r}", file=sys.stderr, flush=True)
+            continue
+        kept[t.id] = text
+    return kept
 
 
 def clean_deck_kus(kus: list[UploadKU], deck: SlideDeck, earlier_ids: set[str], taken_ids: set[str]) -> list[UploadKU]:

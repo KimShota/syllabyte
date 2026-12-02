@@ -9,7 +9,7 @@ import { ProgressBar } from "@/components/ProgressBar";
 import { Serpentine, type SerpentineRow, type SpineSegment } from "@/components/Serpentine";
 import { T } from "@/components/T";
 import { NodePreviewSheet } from "@/components/NodePreviewSheet";
-import { PrecheckGate } from "@/components/PrecheckGate";
+import { PrecheckGate, useDemoPrecheck } from "@/components/PrecheckGate";
 import { useScrollToFocus } from "@/components/useScrollToFocus";
 import { api } from "@syllabyte/core/api/client";
 import { COURSE, KUS, useCourseVersion } from "@/data/course";
@@ -29,12 +29,18 @@ const X_PATTERN = [0.36, 0.66, 0.5, 0.3, 0.68, 0.48];
 
 /** Lecture roadmap: the lecture's KUs, section by section, climbing from the first. */
 export default function LectureRoadmap() {
-  const { n } = useLocalSearchParams<{ courseId: string; n: string }>();
+  const { n, demo } = useLocalSearchParams<{ courseId: string; n: string; demo?: string }>();
   useCourseVersion();
   const p = useProgress();
   // while the check's questions are being written, look again every few seconds so Start unlocks by itself
   const [tick, setTick] = useState(0);
-  const check = useQuery(() => api.getPlaylist(), [tick])?.precheck ?? null;
+  const realCheck = useQuery(() => api.getPlaylist(), [tick])?.precheck ?? null;
+  const demoLecture = findLecture(Number(n));
+  // development only: the check gate's demo (useDemoPrecheck); 0 = off
+  const [demoRun, setDemoRun] = useState(__DEV__ && demo === "precheck" ? 1 : 0);
+  const demoCheck = useDemoPrecheck(demoLecture ? demoRun : 0, Number(n), demoLecture?.title ?? "",
+    demoLecture ? demoLecture.sections.flatMap((s) => s.kuIds).length : 0, realCheck);
+  const check = demoCheck ?? realCheck;
   const gettingReady = Boolean(check?.questions_ready);
   useEffect(() => {
     if (!gettingReady) return;
@@ -66,7 +72,8 @@ export default function LectureRoadmap() {
             <T variant="codeSm" color={colors.primary} style={{ fontFamily: fonts.monoSemibold, textTransform: "uppercase", letterSpacing: 1 }}>
               {COURSE.roadmapEyebrow}
             </T>
-            <T variant="cardTitle" style={{ marginTop: 2, letterSpacing: -0.2 }} accessibilityRole="header">
+            <T variant="cardTitle" style={{ marginTop: 2, letterSpacing: -0.2 }} accessibilityRole="header"
+              onLongPress={__DEV__ ? () => setDemoRun((r) => r + 1) : undefined}>
               Lecture {lecture.n}: {lecture.title}
             </T>
             <View style={styles.pace}>

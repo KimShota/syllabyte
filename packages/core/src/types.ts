@@ -83,6 +83,12 @@ export interface KuEntry {
    * KU's own bank items.
    */
   tier_difficulty?: Record<ItemTier, number>;
+  /**
+   * What the KU is about, in one line that gives none of its content away: the lecture page shows it while the
+   * check's questions are written, just before the check measures what the student already knows. Absent on KUs
+   * processed before it was added (2026-12), and when none was written.
+   */
+  teaser?: string;
 }
 
 export interface CourseConfig {

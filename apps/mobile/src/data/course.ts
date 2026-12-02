@@ -95,6 +95,7 @@ const DEMO_KUS: Record<string, Ku> = Object.fromEntries(
         id: k.id,
         title: k.title,
         shortTitle: k.short_title,
+        teaser: k.teaser,
         lectureN: k.lecture_n,
         videoId: video ? video.id : null,
         videoUri: video ? mediaUrl(video.video_url) : undefined,
@@ -187,7 +188,7 @@ export function uploadedCourseDef(course: Course, lectures: LectureStateView[], 
       return [
         k.id,
         {
-          id: k.id, title: k.title, shortTitle: k.short_title, lectureN: k.lecture_n,
+          id: k.id, title: k.title, shortTitle: k.short_title, teaser: k.teaser, lectureN: k.lecture_n,
           // DEMO ONLY: EXPO_PUBLIC_VIDEO_KUS=ku-a,ku-b plays those KUs' generated videos from the media server
           videoId: k.video_id ?? (DEMO_VIDEO_KUS.has(k.id) ? k.id : null),
           videoUri: video ? backendMediaUrl(video.video_url) : DEMO_VIDEO_KUS.has(k.id) ? mediaUrl(`/fixtures/${k.id}/video.mp4`) : undefined,

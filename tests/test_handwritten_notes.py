@@ -196,6 +196,32 @@ def test_a_failed_check_leaves_the_units_as_they_were(monkeypatch):
     assert [k.summary for k in check(monkeypatch, [])] == ["S", "S"]
 
 
+def teasers(monkeypatch, answer):
+    from curriculum_alignment_agent import deck_kus
+
+    def fake(**kw):
+        if isinstance(answer, Exception):
+            raise answer
+        return deck_kus.KuTeasers(teasers=[deck_kus.KuTeaser(id=i, teaser=t) for i, t in answer])
+
+    monkeypatch.setattr(deck_kus, "structured", fake)
+    return deck_kus.write_teasers([ku(), ku(id="ku-b"), ku(id="ku-c"), ku(id="ku-d")])
+
+
+def test_a_teaser_that_gives_the_result_away_is_left_out(monkeypatch):
+    got = teasers(monkeypatch, [
+        ("ku-a", "How much  the average alone tells you about a very large value."),
+        ("ku-b", "The chance of a value of at least a is at most E[X]/a."),
+        ("ku-c", "With mean 2, a value of 10 or more has chance 1/5 at most."),
+        ("ku-x", "A topic that is not in the deck."),
+    ])
+    assert got == {"ku-a": "How much the average alone tells you about a very large value."}
+
+
+def test_no_teasers_when_the_call_fails(monkeypatch):
+    assert teasers(monkeypatch, RuntimeError("overloaded")) == {}
+
+
 def test_every_row_of_a_construction_keeps_its_label_beside_a_formula():
     result = run_program("""
 a = axes('a', x=(0, 1), y=(-3.6, 0.6), yaxis=False, title='C_0 to C_3')

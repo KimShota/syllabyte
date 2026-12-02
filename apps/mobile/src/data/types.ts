@@ -31,6 +31,8 @@ export interface Ku {
   id: string;
   title: string;
   shortTitle: string;
+  /** what it is about in one line, without its content (KuEntry.teaser) */
+  teaser?: string;
   lectureN: number;
   /** "slides" counter on the player, e.g. [10, 11] */
   slides: [number, number];

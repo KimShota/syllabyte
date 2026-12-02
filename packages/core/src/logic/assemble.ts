@@ -48,6 +48,8 @@ export interface DeckKu {
   source_refs: SlideRef[];
   /** question difficulty per tier (V4); absent on KUs processed with a full bank */
   tier_difficulty?: Record<ItemTier, number>;
+  /** what the KU is about in one line, without its content (KuEntry.teaser); absent when none was written */
+  teaser?: string;
 }
 
 /** What processing one deck produces: its KUs, and (before V4) their adaptive-assessment items. */
@@ -100,6 +102,7 @@ export function assembleCourse(input: CourseInput): Fixtures {
         bloom_level: k.bloom_level,
         prerequisites: [...new Set([...k.prerequisites, ...(added.get(k.id) ?? [])])],
         ...(k.tier_difficulty ? { tier_difficulty: k.tier_difficulty } : {}),
+        ...(k.teaser ? { teaser: k.teaser } : {}),
       });
     }
     for (const i of d.result.items) items.push({ ...i, topic_id: topicId(d.lecture_n) });

@@ -54,3 +54,25 @@ export function Spin({ children, duration = 1600 }: { children: ReactNode; durat
   const rotate = v.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
   return <Animated.View style={{ transform: [{ rotate }] }}>{children}</Animated.View>;
 }
+
+/** Which of `count` items to show, moving to the next every `every` ms and back to the first after the last. */
+export function useCycle(count: number, every: number) {
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    if (count < 2) return;
+    const t = setTimeout(() => setAt((i) => (i + 1) % count), every);
+    return () => clearTimeout(t);
+  }, [at, count, every]);
+  return count ? at % count : 0;
+}
+
+/** Fades its child in and up a few points once `visible` turns true (key it to fade in again); until then it keeps its space, unseen. */
+export function FadeIn({ visible, children, style }: { visible: boolean; children: ReactNode; style?: ViewStyle }) {
+  const v = useState(() => new Animated.Value(0))[0];
+  useEffect(() => {
+    if (!visible) return;
+    Animated.timing(v, { toValue: 1, duration: 450, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [v, visible]);
+  const translateY = v.interpolate({ inputRange: [0, 1], outputRange: [8, 0] });
+  return <Animated.View style={[{ opacity: v, transform: [{ translateY }] }, style]}>{children}</Animated.View>;
+}

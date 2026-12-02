@@ -23,7 +23,7 @@ from assessment_agent.bank_writing import write_ku_bank
 from assessment_agent.item_writing import slides_material
 from assessment_agent.question_writing import QuestionGen, question_item, write_question
 from assessment_agent.precheck_quality import require_approved
-from curriculum_alignment_agent.deck_kus import EarlierKu, UploadKU, extract_deck_kus, find_links
+from curriculum_alignment_agent.deck_kus import EarlierKu, UploadKU, extract_deck_kus, find_links, write_teasers
 from syllabyte_common.learner import Item
 from syllabyte_common.llm import CACHE_READ_SHARE, DEFAULT_MODEL, PRICE_PER_MTOK
 from syllabyte_common.models import RunManifest, SlideDeck, with_correction
@@ -168,8 +168,11 @@ def run_deck_job(
         items, flags = deck_bank(kus, deck, titles, model=model, critic_model=critic_model or model, manifest=manifest, log=log)
     else:
         log(f"deck {payload['deck_id']}: {len(kus)} KUs" if kus else f"deck {payload['deck_id']}: nothing to teach, no KUs")
+    # the lecture page shows these while the check's questions are written; none is fine (titles alone)
+    teasers = write_teasers(kus, model=model, manifest=manifest)
     return {
-        "kus": [k.model_dump(mode="json") | {"tier_difficulty": tier_difficulties(k.difficulty)} for k in kus],
+        "kus": [k.model_dump(mode="json") | {"tier_difficulty": tier_difficulties(k.difficulty)}
+                | ({"teaser": teasers[k.id]} if k.id in teasers else {}) for k in kus],
         "items": [i.model_dump(mode="json") for i in items],
         "flags": flags,
         "cost_usd": round(manifest.total_cost_usd(PRICE_PER_MTOK, CACHE_READ_SHARE), 4),

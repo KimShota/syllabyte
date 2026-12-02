@@ -53,6 +53,11 @@ describe("assembleCourse", () => {
     expect(fx.question_failures).toEqual([{ ku_id: "a", tier: "basic" }]);
   });
 
+  it("keeps a KU's teaser, and has none when its deck wrote none", () => {
+    const fx = assembleCourse({ ...input(), decks: [{ lecture_n: 1, result: { kus: [{ ...ku("a"), teaser: "What the mean alone tells you" }, ku("b")], items: [] } }] });
+    expect(fx.course.kus.map((k) => k.teaser)).toEqual(["What the mean alone tells you", undefined]);
+  });
+
   it("adds later links and drops links to KUs that are not in the course", () => {
     const { course } = assembleCourse(input());
     expect(course.kus.find((k) => k.id === "c")!.prerequisites).toEqual(["a", "b"]);
