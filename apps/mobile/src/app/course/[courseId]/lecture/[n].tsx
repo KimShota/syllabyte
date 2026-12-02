@@ -9,7 +9,7 @@ import { ProgressBar } from "@/components/ProgressBar";
 import { Serpentine, type SerpentineRow, type SpineSegment } from "@/components/Serpentine";
 import { T } from "@/components/T";
 import { NodePreviewSheet } from "@/components/NodePreviewSheet";
-import { PrecheckCard } from "@/components/TaskCards";
+import { PrecheckGate } from "@/components/PrecheckGate";
 import { useScrollToFocus } from "@/components/useScrollToFocus";
 import { api } from "@syllabyte/core/api/client";
 import { COURSE, KUS, useCourseVersion } from "@/data/course";
@@ -82,13 +82,10 @@ export default function LectureRoadmap() {
             </View>
           </View>
 
+          {/* until the lecture's check is done its videos are locked and not yet made: what to do instead of the roadmap */}
           {checkDue && check ? (
-            <View style={{ marginBottom: 16 }}>
-              <PrecheckCard check={check} />
-            </View>
-          ) : null}
-
-          {[...lecture.sections].reverse().map((section) => {
+            <PrecheckGate check={check} kus={order.map((id) => KUS[id]).filter(Boolean)} />
+          ) : [...lecture.sections].reverse().map((section) => {
             const rows = buildRows(section.kuIds, statuses, setPreview, progress.done > 0);
             const segments: SpineSegment[] = rows.slice(0, -1).map((_, i) => {
               const upper = statuses[rows[i].key];
@@ -107,7 +104,7 @@ export default function LectureRoadmap() {
         </View>
       </ScrollView>
 
-      <Pressable accessibilityRole="button" accessibilityLabel={`Videos for your mistakes${saved.videos ? `, ${saved.videos.length} videos` : ""}`}
+      {checkDue ? null : <Pressable accessibilityRole="button" accessibilityLabel={`Videos for your mistakes${saved.videos ? `, ${saved.videos.length} videos` : ""}`}
         onPress={() => router.push({ pathname: "/course/[courseId]/lecture/[n]/mistakes", params: { courseId: COURSE.id, n } })}
         style={({ pressed }) => [styles.savedVideos, { marginBottom: insets.bottom + 12 }, pressed && { opacity: 0.75 }]}>
         <Icon name="video-library" size={24} color={colors.primary} />
@@ -116,7 +113,7 @@ export default function LectureRoadmap() {
           <T variant="caption" color={colors.onSurfaceVariant}>Explanations made for answers you missed.</T>
         </View>
         <Icon name="chevron-right" size={24} color={colors.primary} />
-      </Pressable>
+      </Pressable>}
 
       <NodePreviewSheet ku={preview} status={preview ? statuses[preview.id] : null} check={check} onClose={() => setPreview(null)} />
     </View>

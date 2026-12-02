@@ -47,6 +47,11 @@ short swipeable format.
       calculation that needs no paper. (P5, P6)
 - [ ] Show what processing is doing: progress bar with named stages, take the
       pre-check while videos generate. (P1, P4, P5, P6)
+  - [x] Lecture page before its check is done: no roadmap of "Drafting from slides" topics. It
+        shows the questions being written (real progress), then "Take the quick check to unlock your
+        videos", the three steps, and the lecture's topic titles (titles only: summaries could give
+        answers away).
+  - [ ] After the check: real progress while the videos are made (the done screen's bar is a timer).
 
 ## Next
 

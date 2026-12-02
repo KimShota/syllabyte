@@ -9,9 +9,8 @@ import { Icon, type IconName } from "./Icon";
 import { T } from "./T";
 import { useQuery } from "@/state/app";
 import { colors, fonts, radius, shadow } from "@/theme/tokens";
-import { lectureNumber } from "@/data/course";
 
-/** What's waiting for the student, above the course list on Home: questionnaires. (The lecture check isn't here: it is reached from its lecture, see PrecheckCard. The baseline isn't a card either: it can't be put off, see BaselineGate.) */
+/** What's waiting for the student, above the course list on Home: questionnaires. (The lecture check isn't here: it is reached from its lecture, see PrecheckGate. The baseline isn't a card either: it can't be put off, see BaselineGate.) */
 export function TaskCards() {
   const tasks = useQuery(() => api.getStudyTasks());
   const shownIds = (tasks ?? []).map((t) => t.battery_id).join(",");
@@ -29,41 +28,6 @@ export function precheckHref(check: PrecheckView): Href {
   return check.answered > 0
     ? { pathname: "/quiz/question", params: { sitting: check.sitting_id } }
     : { pathname: "/quiz", params: { sitting: check.sitting_id } };
-}
-
-/**
- * The check before a lecture's videos (plan D8): short, adaptive, not graded. The student must finish it before
- * that lecture's videos open, so there is no way to put it off; the player and the roadmap enforce that.
- */
-export function PrecheckCard({ check }: { check: PrecheckView }) {
-  const started = check.answered > 0;
-  // every question is written before the check opens, so the student never waits between questions
-  const getting = check.questions_ready ?? null;
-  if (getting) {
-    return (
-      <TaskCard
-        icon="hourglass-empty"
-        tone="secondary"
-        eyebrow={`Before Lecture ${lectureNumber(check.lecture_n)}`}
-        title="Getting your quick test ready"
-        body={`We're writing the questions from your slides: ${getting.ready} of ${getting.total} topics ready. You can start once they all are.`}
-        action="Start"
-        disabled
-        onPress={() => {}}
-      />
-    );
-  }
-  return (
-    <TaskCard
-      icon="fact-check"
-      tone="secondary"
-      eyebrow={`Before Lecture ${lectureNumber(check.lecture_n)}`}
-      title={started ? "Finish your quick test" : "Take a quick test to get started"}
-      body="We'll use your answers to personalize your videos."
-      action={started ? "Continue" : "Start"}
-      onPress={() => router.push(precheckHref(check))}
-    />
-  );
 }
 
 /** A questionnaire that is due (plan/study-instruments-plan.md I9). It never blocks learning; "Not now" hides it until the next launch. */
