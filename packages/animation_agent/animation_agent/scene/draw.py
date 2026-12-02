@@ -100,6 +100,22 @@ def _text(s: str, colour=WHITE, mono: bool = False) -> Text:
     return Text(s, font_size=FONT, color=colour, **({"font": MONO} if mono else {}))
 
 
+def _label_text(s: str, colour) -> Text:
+    """A label with its subscripts lowered (x_n, E_i) and its powers raised (x^p, e^-x^2): the digits are small glyphs
+    (₂, ²), a letter is scaled down here."""
+    shown = M.pretty(s)
+    text = Text(shown, font_size=FONT, color=colour)
+    low, high = M.lowered(s), M.raised(s)
+    if (low or high) and len(text) == len(shown.replace(" ", "")):  # one glyph a character (a ligature shifts them)
+        for i in low:
+            text[i].scale(0.68).shift([0, -0.07, 0])
+        for i, steps in high:
+            text[i].scale(0.68 if steps == 1 else 0.8).shift([0, 0.1, 0])
+    elif high:  # can't be raised: as written ("e^x"), never as a product ("ex")
+        text = Text(str(s), font_size=FONT, color=colour)
+    return text
+
+
 class PictureRunner:
     """Draws `snaps` in an area of the frame (width, height, top; centred), or the whole safe frame. With `group`
     (a template's VGroup), parts on screen are kept in it, so the template can fade or move the whole picture."""
@@ -143,7 +159,7 @@ class PictureRunner:
             self._snap = sum(1 for s in group[:k] if name in s["views"])
             region = self.layout.regions[name]
             if view.get("title") and view["kind"] != "container":
-                t = _text(M.pretty(view["title"]), GREY_B)
+                t = _label_text(view["title"], GREY_B)
                 t.move_to([region.cx, region.top - L.TITLE_H / 2, 0])
                 out[f"{name}:title"] = t
             getattr(self, f"_{view['kind']}")(name, view, region, out)
@@ -441,14 +457,15 @@ class PictureRunner:
                                                                            "polygon") else WHITE
 
     def _label(self, name, key, text, at, colour, out):
-        out[f"{name}:label:{key}"] = Text(M.pretty(text), font_size=FONT, color=colour).move_to([at[0], at[1], 0])
+        out[f"{name}:label:{key}"] = _label_text(text, colour).move_to([at[0], at[1], 0])
 
     def _axes(self, name, view, region, out):
         lay: M.AxesLayout = self.layout.math[name]
         x0, x1, y0, y1 = lay.box
         lo, hi = (x0, y0), (x1, y1)
         out[f"{name}:xaxis"] = Line([x0, lay.xaxis_y, 0], [x1, lay.xaxis_y, 0], stroke_width=2, color=GREY_B)
-        out[f"{name}:yaxis"] = Line([lay.yaxis_x, y0, 0], [lay.yaxis_x, y1, 0], stroke_width=2, color=GREY_B)
+        if view.get("yaxis", True):
+            out[f"{name}:yaxis"] = Line([lay.yaxis_x, y0, 0], [lay.yaxis_x, y1, 0], stroke_width=2, color=GREY_B)
         # tick labels along the plot's bottom and left edges; their marks on the axes themselves
         for t, text, c in lay.xticks:
             sx = lay.to_screen((t, 0))[0]
@@ -461,22 +478,22 @@ class PictureRunner:
                 Line([lay.yaxis_x - 0.05, sy, 0], [lay.yaxis_x + 0.05, sy, 0], stroke_width=2, color=GREY_B),
                 Text(text, font_size=FONT, color=GREY_B).move_to([c[0], c[1], 0]))
         if lay.xlabel is not None and view["xlabel"]:
-            out[f"{name}:xname"] = Text(M.pretty(view["xlabel"]), font_size=FONT, color=GREY_B).move_to(
+            out[f"{name}:xname"] = _label_text(view["xlabel"], GREY_B).move_to(
                 [lay.xlabel[0], lay.xlabel[1], 0])
         if lay.ylabel is not None and view["ylabel"]:
-            out[f"{name}:yname"] = Text(M.pretty(view["ylabel"]), font_size=FONT, color=GREY_B).move_to(
+            out[f"{name}:yname"] = _label_text(view["ylabel"], GREY_B).move_to(
                 [lay.ylabel[0], lay.ylabel[1], 0])
         for order, (key, it) in enumerate(view["items"].items()):
             colour = self._colour(it, order)
             part = None
             t = it["type"]
-            if t in ("curve", "segment"):
+            if t in ("curve", "segment", "segments"):
                 pieces = [piece for line in M.item_polylines(it, lay) for piece in M.clip_polyline(line, lo, hi)]
                 if (key, it.get("label")) in lay.inline:  # the label is set into the curve: the curve breaks there
                     c = lay.labels[(key, it["label"])]
                     half = M.text_half(it["label"]) + 0.02
                     pieces = [p for piece in pieces for p in M.cut_out(piece, c - half, c + half)]
-                lines = [VMobject(stroke_width=4 if t == "curve" else 3, color=colour).set_points_as_corners(
+                lines = [VMobject(stroke_width={"curve": 4, "segments": 6}.get(t, 3), color=colour).set_points_as_corners(
                     [[x, y, 0] for x, y in piece]) for piece in pieces]
                 part = lines[0] if len(lines) == 1 else VGroup(*lines) if lines else None
             elif t == "area":
@@ -655,7 +672,7 @@ class PictureRunner:
         for k, (a, b) in enumerate(lay.axes):
             out[f"{name}:axis:{k}"] = Line([a[0], a[1], 0], [b[0], b[1], 0], stroke_width=2, color=GREY_B)
         for text, c in lay.names:
-            out[f"{name}:axisname:{text}"] = Text(M.pretty(text), font_size=FONT, color=GREY_B).move_to([c[0], c[1], 0])
+            out[f"{name}:axisname:{text}"] = _label_text(text, GREY_B).move_to([c[0], c[1], 0])
         for order, (key, it) in enumerate(view["items"].items()):
             colour = self._colour({**it, "type": "curve"}, order)
             if it["type"] == "point":

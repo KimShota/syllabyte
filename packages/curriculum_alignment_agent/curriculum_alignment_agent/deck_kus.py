@@ -8,6 +8,8 @@ from the later lectures' KUs back to it; it never changes a KU.
 
 from __future__ import annotations
 
+import sys
+
 from pydantic import BaseModel, Field
 from syllabyte_common.llm import DEFAULT_MODEL, pdf_block, structured, text_block
 from syllabyte_common.models import KnowledgeUnit, RunManifest, SlideDeck
@@ -45,7 +47,15 @@ invent consistently, e.g. "ku-big-o-definition") or from the earlier lectures' u
 their ids exactly). Only direct prerequisites a student must know first, not everything related.
   - Has a short_title of 2 to 4 words for a phone screen.
   - Has a difficulty from -2 (very easy) to 2 (hard): how hard this CONCEPT is for a student meeting it for the first \
-time; 0 is medium.""",
+time; 0 is medium.
+  - Is true. Lecture notes have slips, handwritten ones most: a false general claim, a missing condition or \
+hypothesis, an index off by one, a conclusion drawn from less than it needs, a construction that does not give what \
+is claimed of it. Check every statement you take from the slides as a mathematician would (try simple examples \
+and edge cases; ask whether a known theorem contradicts it). Where one is false, write the title and \
+summary with the standard correct statement, in the slides' own notation and at their level, without mentioning \
+the slip, and put in `correction` what the slides say and what holds instead, in one to three sentences. Leave \
+`correction` empty when the slides are right: a loose or informal statement is not a slip, and a choice of \
+convention is not one either.""",
 )
 
 
@@ -82,7 +92,75 @@ def extract_deck_kus(
         schema=UploadKUList, content=content, system=UPLOAD_SYSTEM, stage="extract_kus", model=model,
         max_tokens=32000, manifest=manifest,
     )
-    return clean_deck_kus(out.knowledge_units, deck, {k.id for k in earlier}, taken_ids)
+    kus = check_kus(out.knowledge_units, deck, manifest=manifest)
+    return clean_deck_kus(kus, deck, {k.id for k in earlier}, taken_ids)
+
+
+class KuCheck(BaseModel):
+    id: str
+    attempt: str = Field(description="your strongest attempt to refute it, in one or two sentences")
+    holds: bool
+    title: str = Field(description='the corrected title; "" when it holds')
+    summary: str = Field(description='the corrected summary; "" when it holds')
+    visual_idea: str = Field(description='the visual idea for the corrected statement; "" when it holds')
+    correction: str = Field(description='what the slides say that is false and what holds instead, 1-3 sentences; "" when it holds')
+
+
+class KuChecks(BaseModel):
+    checks: list[KuCheck]
+
+
+CHECK_SYSTEM = """You are a careful professor checking another professor's lecture notes before students learn from them. You get the notes and the Knowledge Units taken from them. The notes have slips, handwritten ones most, and the units repeat some of them.
+
+Take each unit on its own and try to refute every claim its summary makes, and the claim of its slides it rests on:
+- Look for a counterexample: the simplest cases, extreme and degenerate ones, the standard examples of the subject.
+- Ask whether a theorem the subject has (also one the course has not reached) contradicts it: a set, function or algorithm with all the listed properties may not exist.
+- Recompute every number, index, sum and bound.
+- Where the slides construct something, work out what the construction as drawn and written really gives, and compare it with what is claimed of it.
+- Check that each conclusion follows from what is given: no missing hypothesis, right direction, right quantifier.
+- Check it against the deck's other units: two that can't both be true mean one is false.
+
+Set holds=false only for a real falsehood a student would learn wrongly: not for an informal or incomplete statement, a convention, or a difference of taste. Then rewrite the title and summary so that they are true, changing as little as possible, in the notes' notation and at their level, without mentioning the slip (students read them), and say in `correction` what is false and what holds instead. If the unit holds but its slides contain a slip it already avoids, keep holds=true and say so in `correction`.
+Return one check per unit, in order."""
+
+
+# Once a deck, about $0.30 and 80 s. On the Analysis 2 chapter (2026-11-25) Sonnet found 2 of 3 false units for $0.13;
+# Opus found all 3, the third a construction whose limit isn't the function the notes say it is.
+CHECK_MODEL = "claude-opus-5-5"
+
+
+def check_kus(kus: list[UploadKU], deck: SlideDeck, *, model: str = CHECK_MODEL, manifest: RunManifest | None = None) -> list[UploadKU]:
+    """The units with false statements corrected. A separate call that only tries to refute: the extractor, asked to
+    check as it went, corrected 2 of the 4 slips its Analysis 2 units repeated (2026-11-25). If it fails, the units
+    stay as they were."""
+    if not kus:
+        return kus
+    listing = "\n\n".join(
+        f"id: {k.id}\ntitle: {k.title}\nsummary: {k.summary}\nvisual_idea: {k.visual_idea}\nslides: "
+        + ", ".join(str(r.slide_number) for r in k.source_refs)
+        + (f"\nalready corrected: {k.correction}" if k.correction.strip() else "") for k in kus)
+    text = text_block(f"=== KNOWLEDGE UNITS ===\n{listing}\n\nCheck every unit now.")
+    notes = (pdf_block(deck.source_path) if deck.has_images and deck.source_path.lower().endswith(".pdf")
+             else text_block(_deck_as_text(deck)))
+    try:
+        out = structured(schema=KuChecks, content=[notes, text], system=CHECK_SYSTEM, stage="check_kus", model=model,
+                         max_tokens=32000, effort="high", manifest=manifest)
+        checks = {c.id: c for c in out.checks}
+    except Exception as e:
+        print(f"[check_kus] {deck.name}: the check failed, the units stay as they are: {e}", file=sys.stderr, flush=True)
+        return kus
+    done = []
+    for k in kus:
+        c = checks.get(k.id)
+        if c is None:
+            done.append(k)
+            continue
+        new = {"correction": c.correction.strip() or k.correction.strip()}  # the check saw the extractor's
+        if not c.holds and c.summary.strip():
+            new |= {f: v for f in ("title", "summary", "visual_idea") if (v := getattr(c, f).strip())}
+            print(f"[check_kus] {k.id}: corrected: {c.correction[:300]}", file=sys.stderr, flush=True)
+        done.append(k.model_copy(update=new))
+    return done
 
 
 def clean_deck_kus(kus: list[UploadKU], deck: SlideDeck, earlier_ids: set[str], taken_ids: set[str]) -> list[UploadKU]:

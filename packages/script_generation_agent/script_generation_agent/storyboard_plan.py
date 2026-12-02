@@ -148,6 +148,72 @@ def plan_model(plan, slide_example: bool = False) -> type[BaseModel]:
                         **segments)
 
 
+class ListedBeat(BaseModel):
+    beat: str = Field(description="the beat's name from the list, e.g. deliver_1.b3_explainer_feedback")
+    draw: list[str] = Field(description="the template calls that draw this line's picture")
+    point: str = Field(description="what the line will say about it, at most 15 plain words")
+
+
+class ListedSegment(BaseModel):
+    segment: str
+    source_refs: list[SlideRef]
+    sketches: list[str]
+
+
+def listed_plan_model(slide_example: bool = False) -> type[BaseModel]:
+    """plan_model with its beats in a list: a level-1 plan's named beats (19 of them) compile to a grammar the API
+    refuses ("The compiled grammar is too large"), which failed 4 of 15 video attempts in the 2026-11-24 pilot,
+    each time after the picture program could not be drawn."""
+    from script_generation_agent.fidelity import SlideExample
+
+    first = {"slide_example": (SlideExample, Field(description="the slides' own worked example that the picture draws"))} \
+        if slide_example else {}
+    return create_model("ListedPlanBoard", title=(str, ...), colour_key=(list[TermColour], ...), **first,
+                        beats=(list[ListedBeat], ...), segments=(list[ListedSegment], ...))
+
+
+def listed_plan_prompt(plan) -> str:
+    """The beats to fill, which plan_model's field names and descriptions say otherwise."""
+    rows = [f"  - {seg.key}.{b.key(k)}: {_describe_plan(b)}" for seg in plan for k, b in enumerate(seg.beats, 1)]
+    return ("\n\nWrite `beats` as one entry for each of these, in this order, with exactly these names:\n" + "\n".join(rows)
+            + "\nWrite `segments` as one entry for each of " + ", ".join(seg.key for seg in plan)
+            + ": the slides it uses, and sketches ([] unless no template can draw it: then one sentence per beat).")
+
+
+def board_from_list(listed: BaseModel, plan, slide_example: bool = False) -> BaseModel:
+    """The listed plan as plan_model's board. A beat the model left out holds the picture."""
+    beats = {b.beat.strip(): b for b in listed.beats}
+    segs = {s.segment.strip(): s for s in listed.segments}
+    data: dict = {"title": listed.title, "colour_key": [t.model_dump() for t in listed.colour_key]}
+    if slide_example:
+        data["slide_example"] = listed.slide_example.model_dump()
+    for seg in plan:
+        s = segs.get(seg.key)
+        data[seg.key] = {"source_refs": [r.model_dump() for r in s.source_refs] if s else [],
+                         "sketches": list(s.sketches) if s else []}
+        for k, b in enumerate(seg.beats, 1):
+            got = beats.get(f"{seg.key}.{b.key(k)}") or beats.get(b.key(k) if len(plan) == 1 else "")
+            data[seg.key][b.key(k)] = {"draw": list(got.draw) if got else [], "point": got.point if got else b.does}
+    if not any(data[seg.key][b.key(k)]["draw"] for seg in plan for k, b in enumerate(seg.beats, 1)):
+        raise ValueError("the listed plan names none of the planned beats")
+    return plan_model(plan, slide_example=slide_example).model_validate(data)
+
+
+def _ask_plan(plan, *, content_head: str, images: list, slide_example: bool, **kw) -> BaseModel:
+    """The planner's board: named beats, or the same beats listed when that schema is too large to compile."""
+    try:
+        return structured(schema=plan_model(plan, slide_example=slide_example),
+                          content=[text_block(content_head), *images], **kw)
+    except Exception as e:
+        if "grammar is too large" not in str(e):
+            raise
+        print(f"[storyboard] {kw.get('ku_id')}: the plan's schema is too large; asking for its beats as a list",
+              file=sys.stderr, flush=True)
+        listed = structured(schema=listed_plan_model(slide_example),
+                            content=[text_block(content_head + listed_plan_prompt(plan)), *images], **kw)
+        return board_from_list(listed, plan, slide_example)
+
+
 def plan_to_script(board: BaseModel, plan, ku: KnowledgeUnit) -> TemplatedDialogueScript:
     """The planned picture as a script whose lines are the planner's points (until the writer writes them)."""
     from script_generation_agent.storyboard import _colour_key
@@ -200,6 +266,9 @@ what holds instead.
   - "The picture stays as it is" means the line can talk about the picture before it.
   - A beat that writes a step of the working (a formula's next line) says that step: what it does and what it \
 gives ("expand: one minus r squared, times r, is r minus r cubed"), never only its result.
+  - A step of a proof says its reason, not only its result ("the remainder is smaller than d, so d can't go into it \
+again"), and a feedback line answers the very question that was asked.
+  - Subscripts are said plainly, "x n", "a one", never written x_n.
   - Each line says its point once, and right: never a line that corrects itself. Keep to each beat's word range: \
 the whole script must come to {min_words}-{max_words} words.
   - Every segment cites the slides its lines come from (`source_refs`).
@@ -232,6 +301,16 @@ def writer_system_prompt(level: int, prereq_titles: list[str] | None, *, explain
         + _WRITE_EXAMPLE_NOTE
         + example
     )
+
+
+def _a_little_long(problem: str) -> bool:
+    """Whether the only fault is a line a few words over the limit: after the rewrite it is kept, as a script over its
+    word limit is. A 34-word line (the limit is 32) failed a whole video, and its retry paid for it again."""
+    m = re.search(r"has (\d+) words, max (\d+) \(one sentence per beat\)", problem)
+    return bool(m) and int(m.group(1)) <= int(m.group(2)) + LONG_LINE_SLACK
+
+
+LONG_LINE_SLACK = 8
 
 
 class LineBeat(BaseModel):
@@ -482,8 +561,7 @@ def write_storyboard_planned(
             prompt += trace_brief(example)
         feedback = ""
         for attempt in range(2):
-            board = structured(schema=plan_model(plan, slide_example=grammar), content=[text_block(prompt + feedback),
-                                                                                      *image_blocks],
+            board = _ask_plan(plan, content_head=prompt + feedback, images=image_blocks, slide_example=grammar,
                                system=system, stage=f"{PLAN_STAGE}_l{level}", ku_id=ku.id, model=writer_model,
                                effort=STORYBOARD_EFFORT, max_tokens=12000, manifest=manifest)
             if dump := os.environ.get("SYLLABYTE_PLAN_DUMP"):  # every planned board, to trace what later steps change
@@ -529,7 +607,7 @@ def write_storyboard_planned(
         written = _with_lines(script, lines, plan)
         _log(ku.id, fix_slang(written, plan, (explainer, peer)))
         found = validate_dialogue(written)
-        problems = [p for p in found if not _over_limit(p, written)]
+        problems = [p for p in found if not _over_limit(p, written) and not (attempt and _a_little_long(p))]
         if len(problems) < len(found):
             _log(ku.id, [f"kept at {written.word_count} words, over the limit"])
         if not problems:
@@ -555,7 +633,8 @@ def write_storyboard_planned(
         _log(ku.id, [f"segment {s} beat {b + 1}: {why}" for (s, b), why in unsaid.items()])
         notes = {**unsaid, **(notes or {})}
     script = match_lines(best, ku_id=ku.id, model=model, manifest=manifest, allowed=allowed, segments=segments,
-                         accept=lambda s: not [p for p in validate_dialogue(s) if not _over_limit(p, s)], notes=notes)
+                         accept=lambda s: not [p for p in validate_dialogue(s)
+                                               if not _over_limit(p, s) and not _a_little_long(p)], notes=notes)
     # a line that cheers its answer ("that tracks") keeps the cheer only if its picture shows that answer; on a
     # copy, since match_lines may hand back `best` itself and a changed line must be spoken again below
     script = script.model_copy(deep=True)

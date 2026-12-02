@@ -180,6 +180,20 @@ def _pictures(segments) -> list[str]:
     return out
 
 
+_PAGE_HEAD = re.compile(r"^\[.* — (?:slide|page) \d+\]$", re.M)
+
+
+def unreadable(slide_text: str) -> bool:
+    """Whether a cited page has no text of its own (handwriting, a scan): the planner reads it from its image, and
+    code can't tell which numbers are on it. Comparing with no text called every number of a handwritten deck "not
+    on the slides" and spent a redraw on it (Analysis 2, 2026-11-25)."""
+    pages = _PAGE_HEAD.split(slide_text)[1:] or [slide_text]
+    return any(len(p.strip()) < MIN_PAGE_TEXT for p in pages)
+
+
+MIN_PAGE_TEXT = 12  # characters: less is a page number or a stray mark, not the page's content
+
+
 def example_problem(declared: SlideExample | None, segments, slide_text: str):
     """A problem (as the plan's redraw takes them) when the plan strays from the example it declares, or None."""
     if declared is None or declared.own:
@@ -196,11 +210,11 @@ def example_problem(declared: SlideExample | None, segments, slide_text: str):
             names = _variables(tree)
             if defined and not any(same_function(tree, names, args, body) for args, body in defined):
                 why.append(f"the slide's function is {text}, but the program draws none equal to it")
-    on_slides = _digits(slide_text)
+    on_slides = None if unreadable(slide_text) else _digits(slide_text)
     used = _digits(everything)
     for n in declared.numbers:
         digits = _digits(n)
-        if digits and not digits <= on_slides and not _bits_in(n, slide_text):
+        if on_slides is not None and digits and not digits <= on_slides and not _bits_in(n, slide_text):
             why.append(f"{n} is not on the slides")
         elif digits and not digits <= used and not _bits_in(n, everything):
             why.append(f"the slide's {n} is not in the picture")

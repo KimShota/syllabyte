@@ -9,7 +9,7 @@ Microlearning paper's CLT-bLM model.
 
 from __future__ import annotations
 
-from syllabyte_common.models import KnowledgeUnit
+from syllabyte_common.models import KnowledgeUnit, with_correction
 
 _INTRO = """\
 You are the Script Generation Agent in SyllaByte. You write narration \
@@ -124,7 +124,7 @@ Knowledge Unit to script:
   visual_idea (suggestion, not mandatory): {ku.visual_idea}
 
 Source material (the ONLY facts you may draw on):
-{source_material}
+{with_correction(ku, source_material)}
 
 Write the 5-segment CLT-bLM script for this Knowledge Unit now.
 """
@@ -450,7 +450,12 @@ how, what if, compare), never filler; the explainer's feedback gives the REASON 
 holds instead; the predict line asks the viewer to guess right before the answer; the peer's restatement at the \
 end is the one big idea. Pacing fits a 70-100 second short.
   - conceptual_accuracy: every claim matches the slides. A wrong idea the peer voices and the explainer corrects \
-in the next line is teaching, not an error. Flag any unsupported claim, wrong formula or invented detail.
+in the next line is teaching, not an error. Flag any unsupported claim, wrong formula or invented detail. A \
+statement is no stronger than what supports it: an approximation is called one (a partial sum is close to the \
+limit, never equal to it), a property shown at one point or in one case is claimed only there until a line says why \
+it holds in all, a theorem's conclusion gets every hypothesis it needs, and an "if ... then ..." has the right \
+hypothesis and the right direction. A technical word keeps its exact meaning ("continuous" is not "smooth", "at \
+most" is not "less than"), in wrong ideas too.
   - learner_appropriateness: the language suits the viewer's level; every new term gets a short gloss at Level 1 \
 and 2; lines are easy to follow by ear for a viewer whose first language is not English (one idea per line, \
 numbers said simply). The casual phrases come from an approved list and the format requires 2-6 of them: one \

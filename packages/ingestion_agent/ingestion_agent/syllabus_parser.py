@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pymupdf  # PyMuPDF (import name 'fitz' is deprecated)
 import docx  # python-docx
+from docx.table import Table as DocxTable
 
 
 @dataclass
@@ -43,8 +44,22 @@ def _parse_pdf(path: Path) -> str:
 
 
 def _parse_docx(path: Path) -> str:
-    document = docx.Document(str(path))
-    return "\n".join(p.text for p in document.paragraphs if p.text.strip())
+    """The document's paragraphs and tables in order, a table row on one line: a course schedule is usually a table,
+    and `document.paragraphs` leaves tables out."""
+    lines: list[str] = []
+    for block in docx.Document(str(path)).iter_inner_content():
+        if isinstance(block, DocxTable):
+            for row in block.rows:
+                cells: list[str] = []
+                for cell in row.cells:  # a merged cell comes back once per column it spans
+                    text = " ".join(cell.text.split())
+                    if text and (not cells or text != cells[-1]):
+                        cells.append(text)
+                if cells:
+                    lines.append(" | ".join(cells))
+        elif block.text.strip():
+            lines.append(block.text)
+    return "\n".join(lines)
 
 
 def _naive_section_split(full_text: str) -> list[SyllabusSection]:

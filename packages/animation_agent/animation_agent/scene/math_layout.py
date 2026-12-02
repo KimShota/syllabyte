@@ -18,6 +18,7 @@ is refused with the reason.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -33,23 +34,64 @@ MIN_PLOT = 1.2  # the least plot height or width worth drawing
 LABEL_FONT = 30
 
 
+SUBSCRIPT = re.compile(r"(?<=[A-Za-z)])_(\d{1,2}|[A-Za-z])(?![A-Za-z0-9_])")
+_SUB_DIGITS = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")  # the text font has no small letters
+_SUP = str.maketrans("0123456789-n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻ⁿ")
+# a power that ends in a letter: x^p, e^-x, e^-2x, and one with its own power: e^-x^2 (also written e^-x2)
+LETTER_POWER = re.compile(r"\^((?:-\d{0,2})?)([A-Za-z])(?:\^?(\d))?(?![A-Za-z0-9_^/.(])")
+
+
+def lowered(label: str) -> list[int]:
+    """Where the letters drawn as subscripts are in pretty(label), counting the characters that aren't spaces."""
+    label, out = str(label), []
+    for m in SUBSCRIPT.finditer(label):
+        if m.group(1).isalpha():
+            out.append(len(pretty(label[:m.start()]).replace(" ", "")))
+    return out
+
+
 def pretty(label: str) -> str:
-    """A label as shown: x^2 as x², e^-x as e⁻x, * as ·, sqrt as √. Only a whole power standing on its own is
-    raised (65^1/3 and x^(1/3) stay as written: there is no superscript slash)."""
-    sup = str.maketrans("0123456789-n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻ⁿ")
-    out, i = "", 0
+    """A label as shown: x^2 as x², e^-x as e⁻x and x^p as xp (draw.py raises the x and the p), C_2 as C₂, x_n as xn
+    (draw.py lowers the n), * as ·, sqrt as √. Only a whole power standing on its own is raised (65^1/3 and x^(1/3)
+    stay as written: there is no superscript slash), and only a subscript of digits or one letter is lowered (E_i; not
+    E_max)."""
+    return _shown(label)[0]
+
+
+def raised(label: str) -> list[tuple[int, int]]:
+    """Which characters of pretty(label) draw.py raises, counting the ones that aren't spaces, each with how many
+    steps: 1 for a letter that is a power (the x of e^-x), 2 for the power of a power (the 2 of e^-x^2)."""
+    text, at = _shown(label)
+    return [(len(text[:i].replace(" ", "")), steps) for i, steps in at]
+
+
+def _shown(label: str) -> tuple[str, list[tuple[int, int]]]:
+    label = SUBSCRIPT.sub(lambda m: m.group(1).translate(_SUB_DIGITS), str(label))
+    label = label.replace("*", "·").replace("sqrt ", "√").replace("sqrt", "√")
+    out, i, at = "", 0, []
     while i < len(label):
+        power = LETTER_POWER.match(label, i)
+        if power:
+            sign, letter, again = power.groups()
+            out += sign.translate(_SUP) + letter.translate(_SUP)
+            if letter != "n":  # ⁿ is a glyph
+                at.append((len(out) - 1, 1))
+            if again:
+                out += again.translate(_SUP)
+                at.append((len(out) - 1, 2))
+            i = power.end()
+            continue
         if label[i] == "^" and i + 1 < len(label):
             j = i + 1
             while j < len(label) and (label[j].isdigit() or (j == i + 1 and label[j] in "-n")):
                 j += 1
-            if j > i + 1 and (j == len(label) or label[j] not in "/.("):
-                out += label[i + 1:j].translate(sup)
+            if j > i + 1 and label[i + 1:j] != "-" and (j == len(label) or label[j] not in "/.("):
+                out += label[i + 1:j].translate(_SUP)
                 i = j
                 continue
         out += label[i]
         i += 1
-    return out.replace("*", "·").replace("sqrt ", "√").replace("sqrt", "√")
+    return out, at
 
 
 _NARROW = set("iljI.,:;'|!()[] ")
@@ -296,7 +338,7 @@ def _data_extent(views: list[dict]) -> tuple[list[float], list[float]]:
     for v in views:
         for it in v["items"].values():
             t = it["type"]
-            if t == "curve":
+            if t in ("curve", "segments"):
                 for piece in it["pieces"]:
                     xs += [p[0] for p in piece]
                     ys += [p[1] for p in piece]
@@ -390,6 +432,35 @@ def _ranges(views: list[dict]) -> tuple[tuple[float, float], tuple[float, float]
     return x, (lo - pad, hi + (hi - lo) * (0.24 if valued else 0.06))  # room above a bar for its value
 
 
+MAX_ROW_NAME = 4  # characters
+ROW_GAP = 0.29  # between two rows' labels (a label is 0.28 tall): the margin they stand in has nothing else in it
+
+
+def _rows(views: list[dict]) -> dict[tuple[str, str], float]:
+    """Each labelled row of segments (a lines() all at one height, on axes with no y-axis) and its height: a stage of
+    a construction, whose label goes at the row's left as a textbook writes it."""
+    out = {}
+    for v in views:
+        if v.get("yaxis", True):
+            continue
+        for key, it in v["items"].items():
+            if it["type"] == "segments" and it.get("label"):
+                ys = {round(p[1], 9) for piece in it["pieces"] for p in piece}
+                y = ys.pop()
+                # a row has one name, and a short one: "1/3..2/3" on a row already named C0 gets a place on the row
+                if not ys and len(pretty(it["label"])) <= MAX_ROW_NAME and y not in (
+                        h for k, h in out.items() if k != (key, it["label"])):
+                    out[(key, it["label"])] = y
+    return out
+
+
+def _rows_height(views: list[dict], y: tuple[float, float]) -> float:
+    """The plot height at which those rows' labels stand apart."""
+    ys = sorted(set(_rows(views).values()))
+    gaps = [b - a for a, b in zip(ys, ys[1:])]
+    return min(ROW_GAP * (y[1] - y[0]) / min(gaps), 2.2) if gaps else 0.0
+
+
 def axes_heights(views: list[dict], width: float, title: float) -> tuple[float, float]:
     x, y = _ranges(views)
     margin = TEXT_H + TICK_GAP + 0.1 + TEXT_H  # x tick labels below, the y name above
@@ -397,15 +468,17 @@ def axes_heights(views: list[dict], width: float, title: float) -> tuple[float, 
         plot_w = width - 0.7
         h = plot_w * (y[1] - y[0]) / (x[1] - x[0])
         return title + margin + min(h, MIN_PLOT), title + margin + h
-    return title + margin + MIN_PLOT - 0.1, title + margin + (width - 0.7) * 0.95
+    return title + margin + max(MIN_PLOT - 0.1, _rows_height(views, y) + 0.12), title + margin + (width - 0.7) * 0.95
 
 
 def axes_layout(views: list[dict], region) -> AxesLayout:
     title = 0.38 if any(v.get("title") for v in views) else 0.0
     x, y = _ranges(views)
     first = views[0]
-    xt, yt = nice_ticks(*x), nice_ticks(*y)  # a bar chart of categories shows each bar's name instead
-    ylabel_w = max((len(tick_text(t)) for t in yt), default=1) * CHAR_W
+    yaxis = first.get("yaxis", True)
+    xt, yt = nice_ticks(*x), nice_ticks(*y) if yaxis else []  # a bar chart of categories shows each bar's name instead
+    rows = _rows(views)
+    ylabel_w = max([len(tick_text(t)) for t in yt] + [len(pretty(text)) for _key, text in rows], default=1) * CHAR_W
     left = region.cx - region.w / 2 + ylabel_w + TICK_GAP + 0.08
     right = region.cx + region.w / 2 - 0.12
     top = region.top - title - TEXT_H - 0.16  # the y-axis name sits above the plot, clear of the title
@@ -434,9 +507,9 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
                 hi = (tallest - need * y[0] / plot_h) / (1 - need / plot_h)
                 if hi > y[1]:
                     y = (y[0], hi)
-                    yt = nice_ticks(*y)
+                    yt = nice_ticks(*y) if yaxis else []
     lay = AxesLayout(box, x, y, [], [], 0.0, 0.0, None, None, {}, {}, set())
-    lay.xaxis_y = lay.to_screen((0, min(max(0.0, y[0]), y[1])))[1]
+    lay.xaxis_y = lay.to_screen((0, min(max(0.0, y[0]), y[1])))[1] if yaxis else bottom
     lay.yaxis_x = lay.to_screen((min(max(0.0, x[0]), x[1]), 0))[0]
     obstacles = Obstacles()
     for k, (t, text) in enumerate(named if named else [(t, tick_text(t)) for t in xt]):
@@ -480,9 +553,17 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
              for t, _text, _c in lay.xticks]
     marks += [((lay.yaxis_x - 0.05, lay.to_screen((0, t))[1]), (lay.yaxis_x + 0.05, lay.to_screen((0, t))[1]))
               for t, _text, _c in lay.yticks]
-    base = Obstacles(segments=[((left, lay.xaxis_y), (right, lay.xaxis_y)), ((lay.yaxis_x, bottom),
-                                                                             (lay.yaxis_x, top))] + marks,
+    base = Obstacles(segments=[((left, lay.xaxis_y), (right, lay.xaxis_y))] + (
+                         [((lay.yaxis_x, bottom), (lay.yaxis_x, top))] if yaxis else []) + marks,
                      boxes=list(obstacles.boxes))
+    # rows' labels stand at their left, where there is nothing else; rows too close together get places like the rest
+    stood: dict[tuple[str, str], np.ndarray] = {}
+    heights = sorted(set(rows.values()))
+    if rows and all(lay.to_screen((0, b))[1] - lay.to_screen((0, a))[1] >= ROW_GAP - 0.02 for a, b in zip(heights, heights[1:])):
+        for rk, at in rows.items():
+            half = text_half(rk[1])
+            stood[rk] = np.array([left - TICK_GAP - half[0] + ROOM, lay.to_screen((x[0], at))[1]])
+            base.boxes.append((stood[rk], half))
     requests: dict[tuple[str, str], Request] = {}
     for i, v in enumerate(views):
         lines = {key: [piece for line in item_polylines(it, lay) for piece in clip_polyline(line, lo, hi)]
@@ -491,6 +572,8 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
             if not it.get("label"):
                 continue
             rk = (key, it["label"])
+            if rk in stood:
+                continue
             if rk not in requests:
                 half = text_half(it["label"])
                 if it["type"] == "point":
@@ -551,12 +634,13 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
     lay.labels = place(list(requests.values()), (region.cx - region.w / 2, region.cx + region.w / 2,
                                                  region.bottom, region.top - title), "the axes", lay.inline,
                        lay.dropped)
+    lay.labels.update(stood)
     # field arrows that would cross a label shown with them are left out
     for i, v in enumerate(views):
         for key, it in v["items"].items():
             if it["type"] != "field":
                 continue
-            boxes = [(c, text_half(r.text)) for rk, c in lay.labels.items() for r in [requests[rk]]
+            boxes = [(c, text_half(r.text)) for rk, c in lay.labels.items() if rk in requests for r in [requests[rk]]
                      if i in r.shown]
             for j, (p, q) in enumerate(field_arrows(it, lay)):
                 if any(seg_hits_box(p, q, c - h, c + h) for c, h in boxes):
@@ -587,7 +671,7 @@ def _in_polygon(c, pts) -> bool:
 def item_polylines(it: dict, lay: AxesLayout) -> list[list[tuple[float, float]]]:
     """A thing on the axes as screen polylines (unclipped)."""
     t = it["type"]
-    if t == "curve":
+    if t in ("curve", "segments"):
         return [[lay.to_screen(p) for p in piece] for piece in it["pieces"]]
     if t in ("area", "polygon"):
         pts = [lay.to_screen(p) for p in it["points"]]

@@ -26,12 +26,18 @@ from assessment_agent.precheck_quality import require_approved
 from curriculum_alignment_agent.deck_kus import EarlierKu, UploadKU, extract_deck_kus, find_links
 from syllabyte_common.learner import Item
 from syllabyte_common.llm import CACHE_READ_SHARE, DEFAULT_MODEL, PRICE_PER_MTOK
-from syllabyte_common.models import RunManifest, SlideDeck
+from syllabyte_common.models import RunManifest, SlideDeck, with_correction
 
 from ingestion_agent.placement import place_decks, read_deck_content
 from ingestion_agent.uploads import read_deck, read_schedule, read_syllabus
 
 Log = Callable[[str], None]
+
+
+def _material(ku: UploadKU, slides) -> tuple[str, list[dict]]:
+    """The KU's slides as text and images, with its correction, for the question writer and its critic."""
+    text, images = slides_material(slides)
+    return with_correction(ku, text), images
 
 
 def run_syllabus_job(path: str | Path, *, is_new: Callable[[str], bool], model: str = DEFAULT_MODEL, manifest: RunManifest | None = None) -> dict:
@@ -79,7 +85,7 @@ def run_question_job(
     by_n = {s.slide_number: s for s in deck.slides}
     slides = [by_n[n] for n in sorted({r.slide_number for r in ku.source_refs}) if n in by_n] or deck.slides[:3]
     gen, flags = write_question(
-        ku, payload.get("prereq_titles", []), payload["tier"], slides_material(slides), avoid=payload.get("avoid", []),
+        ku, payload.get("prereq_titles", []), payload["tier"], _material(ku, slides), avoid=payload.get("avoid", []),
         model=model, critic_model=critic_model or model, manifest=manifest, log=log,
     )
     require_approved(flags)
@@ -101,7 +107,7 @@ def run_question_bank_job(
     manifest = manifest or RunManifest(run_id=f"question-bank-{ku.id}")
     by_n = {slide.slide_number: slide for slide in deck.slides}
     slides = [by_n[n] for n in sorted({r.slide_number for r in ku.source_refs}) if n in by_n] or deck.slides[:3]
-    gen, flags = write_ku_bank(ku, payload.get("prereq_titles", []), slides_material(slides), model=model,
+    gen, flags = write_ku_bank(ku, payload.get("prereq_titles", []), _material(ku, slides), model=model,
         critic_model=critic_model or model, manifest=manifest, log=log, strict=True, avoid=payload.get("avoid", []))
     issues: dict[str, list[str]] = {}
     for f in flags:
@@ -129,7 +135,7 @@ def deck_bank(
     for ku in kus:
         slides = [by_n[n] for n in sorted({r.slide_number for r in ku.source_refs}) if n in by_n] or deck.slides[:3]
         prereqs = [titles[p] for p in ku.prerequisites if p in titles]
-        gen, ku_flags = write_ku_bank(ku, prereqs, slides_material(slides), model=model, critic_model=critic_model, manifest=manifest, log=log)
+        gen, ku_flags = write_ku_bank(ku, prereqs, _material(ku, slides), model=model, critic_model=critic_model, manifest=manifest, log=log)
         items += assemble_ku_items(ku.id, "", gen, deck_name=deck.name)
         flags += ku_flags
     balance_positions(items, [k.id for k in kus])

@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Stack, router, usePathname } from "expo-router";
+import * as Linking from "expo-linking";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,7 +13,7 @@ import { REMOTE } from "@/data/backend";
 import { setScreen, startApp, useAppReady, usePrefs, useQuery } from "@/state/app";
 import { CourseSync } from "@/state/course";
 import { retryConnection, useReachable, useSession } from "@/state/session";
-import { canExploreBeforeBaseline, isAuthPage, sessionRedirect } from "@/state/sessionRoutes";
+import { canExploreBeforeBaseline, isAuthPage, sessionRedirect, signInTicket } from "@/state/sessionRoutes";
 import { T } from "@/components/T";
 import { ReflectionSheet } from "@/components/ReflectionSheet";
 import { colors, fonts } from "@/theme/tokens";
@@ -46,11 +47,27 @@ function BaselineGate({ pathname }: { pathname: string }) {
 /** Signed-out users enter through the landing page; email links can open sign-in directly. */
 function SessionGate({ pathname }: { pathname: string }) {
   const { status } = useSession();
+  // A link that starts the app can lose its path (Expo Go drops it, and a saved session that turns out to be over
+  // sends the student to the landing page): the link's ticket is kept until it is used or they are signed in.
+  const [ticket, setTicket] = useState<string | null>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!REMOTE || asked.current) return;
+    asked.current = true;
+    void Linking.getInitialURL().then((url) => setTicket(signInTicket(url)), () => undefined);
+  }, []);
   useEffect(() => {
     if (!REMOTE) return;
+    if (ticket && (status === "signedIn" || (status === "signedOut" && pathname === "/signin"))) {
+      setTicket(null); // used, or the sign-in page already has it
+    } else if (ticket && status === "signedOut") {
+      setTicket(null);
+      router.replace({ pathname: "/signin", params: { ticket } });
+      return;
+    }
     const destination = sessionRedirect(status, pathname);
     if (destination) router.replace(destination);
-  }, [status, pathname]);
+  }, [status, pathname, ticket]);
   return null;
 }
 

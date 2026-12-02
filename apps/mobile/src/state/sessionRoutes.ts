@@ -12,3 +12,10 @@ export function sessionRedirect(status: Session["status"], pathname: string): "/
   if (status === "signedIn" && isAuthPage(pathname)) return "/";
   return null;
 }
+
+/** The ticket in a sign-in link that opened the app (exp://host/--/signin?ticket=…, syllabyte://signin?ticket=…). */
+export function signInTicket(url: string | null | undefined): string | null {
+  const match = /^[a-z][a-z0-9+.-]*:\/\/(?:[^?#]*\/)?signin\/?\?([^#]*)/i.exec(url ?? "");
+  const value = match?.[1].split("&").find((part) => part.startsWith("ticket="))?.slice("ticket=".length);
+  return value && /^[A-Za-z0-9_-]{20,}$/.test(value) ? value : null;
+}
