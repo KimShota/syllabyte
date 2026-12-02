@@ -177,6 +177,17 @@ export async function verifySignInLink(ticket: string): Promise<void> {
   touch();
 }
 
+/** App Review's account (the server's SYLLABYTE_REVIEW_EMAIL): throws an ApiError for a wrong email or password. */
+export async function signInWithPassword(email: string, password: string): Promise<void> {
+  if (!backend) throw new Error("no backend");
+  const res = await backend.signInWithPassword(email.trim(), password);
+  token = res.token;
+  await tokenStore.set(res.token).catch(() => {});
+  setSession({ status: "signedIn", email: res.email });
+  await ensureConsent(res.study_participant).catch(() => {});
+  touch();
+}
+
 /** Throws an ApiError for a wrong code, or for a server that can't be reached. */
 export async function verifySignInCode(email: string, code: string): Promise<SignedIn> {
   if (!backend) throw new Error("no backend");
@@ -193,6 +204,16 @@ export async function endBackendSession(): Promise<void> {
   if (!backend) return;
   await events?.flush();
   await backend.logout();
+  await endSession();
+}
+
+/**
+ * Deletes the account on the server, then forgets it here. Events still waiting are dropped, not sent: they belong to
+ * the account being deleted. Throws an ApiError if the server didn't delete it, and the student stays signed in.
+ */
+export async function deleteBackendAccount(): Promise<void> {
+  if (!backend) return;
+  await backend.deleteAccount();
   await endSession();
 }
 

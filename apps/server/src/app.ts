@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 import type { UploadOrderEntry } from "@syllabyte/core/api/types";
 import { studyCsv } from "@syllabyte/core/logic/instruments";
 import type { ItemTier } from "@syllabyte/core/types";
+import { deleteAccount } from "./accounts";
 import { Auth, type User } from "./auth";
 import { advanceClock, advanceToModuleEnd, getClock, resetClock } from "./clock";
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
@@ -166,6 +167,15 @@ export function createApp({ db, auth, runner, courses, uploads, workerToken, cor
     return c.json({ token: ok.token, role: ok.user.role, participant_code: ok.user.participant_code, study_participant: auth.isStudyParticipant(ok.user.id) });
   });
 
+  // App Review's account (Auth.enableReviewLogin): every other email is turned down, as is everyone when it is off
+  app.post("/api/auth/password", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const { email, password } = await json(c);
+    const ok = typeof email === "string" && typeof password === "string" ? auth.verifyReviewPassword(email, password) : null;
+    if (!ok) return c.json({ error: "That email and password didn't work." }, 401);
+    return c.json({ token: ok.token, email: ok.user.email, role: ok.user.role, participant_code: ok.user.participant_code, study_participant: auth.isStudyParticipant(ok.user.id) });
+  });
+
   // ---- everything below needs a session
   const needUser = async (c: Context<Env>, next: () => Promise<void>) => {
     const header = c.req.header("Authorization") ?? "";
@@ -191,6 +201,12 @@ export function createApp({ db, auth, runner, courses, uploads, workerToken, cor
 
   app.post("/api/session/logout", needUser, (c) => {
     auth.logout(c.get("token"));
+    return c.json({ ok: true });
+  });
+
+  /** Deletes the signed-in account and what is the student's own (src/accounts.ts); their sessions end with it. */
+  app.post("/api/account/delete", needUser, (c) => {
+    deleteAccount(db, uploads.filesDir, c.get("user").id);
     return c.json({ ok: true });
   });
 

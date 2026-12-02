@@ -13,6 +13,9 @@ const MAX_ATTEMPTS = 5;
 const MAX_CODES_PER_HOUR = 5;
 const SESSION_TTL_MS = 90 * 24 * 3600_000;
 const LAST_SEEN_EVERY_MS = 10 * 60_000;
+/** The App Review sign-in: a password this long can't be guessed, and wrong ones for its email are counted anyway. */
+const REVIEW_MIN_PASSWORD = 16;
+const REVIEW_FAILURES_PER_HOUR = 10;
 /** no 0/O/1/I */
 const CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -35,6 +38,47 @@ export class Auth {
     private secret: string,
     private clock: () => number = Date.now,
   ) {}
+
+  private review: { email: string; hash: Buffer } | null = null;
+  private reviewFailures: number[] = [];
+
+  /**
+   * Turns on the one account that signs in with a password, for Apple's App Review: the reviewer can't open a link
+   * emailed to someone else, so App Store Connect's review notes give them this email and password instead. It is a
+   * student account marked self-registered, so the app never gives research consent for it. Off unless the server's
+   * settings name it (index.ts); taking those settings away turns it off again.
+   */
+  enableReviewLogin(rawEmail: string, password: string): void {
+    const email = normalizeEmail(rawEmail);
+    if (!looksLikeEmail(email)) throw new Error("SYLLABYTE_REVIEW_EMAIL must be an email address.");
+    if (password.length < REVIEW_MIN_PASSWORD) throw new Error(`SYLLABYTE_REVIEW_PASSWORD must be at least ${REVIEW_MIN_PASSWORD} characters.`);
+    this.review = { email, hash: this.reviewHash(password) };
+  }
+
+  private reviewHash(password: string): Buffer {
+    return createHmac("sha256", this.secret).update(`review\n${password}`).digest();
+  }
+
+  /**
+   * A session for the App Review account's email and password, or null. After 10 wrong passwords for its email in an
+   * hour it turns everyone down until the hour has passed. Any other email is simply turned down.
+   */
+  verifyReviewPassword(rawEmail: string, password: string): { token: string; user: User } | null {
+    if (!this.review || normalizeEmail(rawEmail) !== this.review.email) return null;
+    const now = this.clock();
+    this.reviewFailures = this.reviewFailures.filter((t) => t > now - 3600_000);
+    if (this.reviewFailures.length >= REVIEW_FAILURES_PER_HOUR) return null;
+    if (!timingSafeEqual(this.reviewHash(password), this.review.hash)) {
+      this.reviewFailures.push(now);
+      return null;
+    }
+    const { email } = this.review;
+    this.db.prepare("INSERT INTO allowlist (email, role, added_at) VALUES (?, 'student', ?) ON CONFLICT (email) DO NOTHING").run(email, now);
+    const { role } = this.db.prepare("SELECT role FROM allowlist WHERE email = ?").get(email) as { role: Role };
+    const session = this.createSession(email, role);
+    this.db.prepare("UPDATE users SET self_registered = 1 WHERE id = ?").run(session.user.id);
+    return session;
+  }
 
   private codeHash(email: string, code: string): string {
     return createHmac("sha256", this.secret).update(`${email}\n${code}`).digest("hex");

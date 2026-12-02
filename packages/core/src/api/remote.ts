@@ -153,6 +153,10 @@ export function createBackend(o: BackendOptions) {
     async verifyEmailLink(ticket: string): Promise<SignedIn & { email: string }> {
       return (await request("/api/auth/verify-link", { ticket }, false)) as unknown as SignedIn & { email: string };
     },
+    /** The App Review account's sign-in. Throws an ApiError (401) for a wrong email or password. */
+    async signInWithPassword(email: string, password: string): Promise<SignedIn & { email: string }> {
+      return (await request("/api/auth/password", { email, password }, false)) as unknown as SignedIn & { email: string };
+    },
     /** Emails a sign-in code. Always succeeds from the caller's side: the server never says who is enrolled. */
     async requestCode(email: string): Promise<void> {
       await request("/api/auth/request-code", { email }, false);
@@ -160,6 +164,10 @@ export function createBackend(o: BackendOptions) {
     /** Trades the emailed code for a session token. Throws an ApiError (401) for a wrong or used code. */
     async verifyCode(email: string, code: string): Promise<SignedIn> {
       return (await request("/api/auth/verify", { email, code }, false)) as unknown as SignedIn;
+    },
+    /** Deletes the signed-in account and the student's own data on the server. Throws an ApiError if it didn't. */
+    async deleteAccount(): Promise<void> {
+      await request("/api/account/delete", {}, true);
     },
     async logout(): Promise<void> {
       await request("/api/session/logout", {}, true).catch(() => undefined);

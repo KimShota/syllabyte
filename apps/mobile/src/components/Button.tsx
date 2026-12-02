@@ -3,7 +3,7 @@ import { colors, fonts, radius, shadow } from "@/theme/tokens";
 import { Icon, type IconName } from "./Icon";
 import { T } from "./T";
 
-type Kind = "primary" | "secondary" | "tonal" | "ghost" | "success";
+type Kind = "primary" | "secondary" | "tonal" | "ghost" | "success" | "danger";
 
 const KIND: Record<Kind, { bg: string; fg: string; pressed: string; border?: string }> = {
   primary: { bg: colors.primary, fg: colors.onPrimary, pressed: colors.primaryPressed },
@@ -11,6 +11,7 @@ const KIND: Record<Kind, { bg: string; fg: string; pressed: string; border?: str
   tonal: { bg: colors.surfaceContainer, fg: colors.onSurfaceVariant, pressed: colors.surfaceContainerHighest },
   ghost: { bg: "transparent", fg: colors.onSurface, pressed: colors.surfaceContainerLow, border: colors.outlineVariant },
   success: { bg: colors.secondary, fg: colors.onPrimary, pressed: colors.onSecondaryFixedVariant },
+  danger: { bg: colors.error, fg: colors.onPrimary, pressed: "#93000a" },
 };
 
 export function Button({
