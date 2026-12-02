@@ -97,6 +97,16 @@ def test_subscripts_in_labels(label, shown, low):
     assert M.pretty(label) == shown and M.lowered(label) == low
 
 
+@pytest.mark.parametrize("label, shown, high", [
+    ("e^-x", "e⁻x", [(2, 1)]), ("e^-x^2", "e⁻x²", [(2, 1), (3, 2)]), ("e^-x2", "e⁻x²", [(2, 1), (3, 2)]),
+    ("1/x^p", "1/xp", [(3, 1)]), ("1/x^p, x from 1", "1/xp, x from 1", [(3, 1)]), ("e^-2x", "e⁻²x", [(3, 1)]),
+    ("x^n", "xⁿ", []), ("a^nb^n", "aⁿbⁿ", []), ("x^2y", "x²y", []), ("2^n-1", "2ⁿ-1", []), ("x^-1", "x⁻¹", []),
+    ("e^-x/2", "e^-x/2", []), ("t^(1-p)", "t^(1-p)", []), ("e^xy", "e^xy", []),
+])
+def test_powers_that_are_letters(label, shown, high):
+    assert M.pretty(label) == shown and M.raised(label) == high
+
+
 # --- pages with no text ----------------------------------------------------------------------------------------
 
 

@@ -101,13 +101,18 @@ def _text(s: str, colour=WHITE, mono: bool = False) -> Text:
 
 
 def _label_text(s: str, colour) -> Text:
-    """A label with its subscripts lowered (x_n, E_i): the digits are small glyphs (₂), a letter is scaled down here."""
+    """A label with its subscripts lowered (x_n, E_i) and its powers raised (x^p, e^-x^2): the digits are small glyphs
+    (₂, ²), a letter is scaled down here."""
     shown = M.pretty(s)
     text = Text(shown, font_size=FONT, color=colour)
-    at = M.lowered(s)
-    if at and len(text) == len(shown.replace(" ", "")):  # one glyph a character (a ligature would shift them)
-        for i in at:
+    low, high = M.lowered(s), M.raised(s)
+    if (low or high) and len(text) == len(shown.replace(" ", "")):  # one glyph a character (a ligature shifts them)
+        for i in low:
             text[i].scale(0.68).shift([0, -0.07, 0])
+        for i, steps in high:
+            text[i].scale(0.68 if steps == 1 else 0.8).shift([0, 0.1, 0])
+    elif high:  # can't be raised: as written ("e^x"), never as a product ("ex")
+        text = Text(str(s), font_size=FONT, color=colour)
     return text
 
 

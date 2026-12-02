@@ -36,6 +36,9 @@ LABEL_FONT = 30
 
 SUBSCRIPT = re.compile(r"(?<=[A-Za-z)])_(\d{1,2}|[A-Za-z])(?![A-Za-z0-9_])")
 _SUB_DIGITS = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")  # the text font has no small letters
+_SUP = str.maketrans("0123456789-n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻ⁿ")
+# a power that ends in a letter: x^p, e^-x, e^-2x, and one with its own power: e^-x^2 (also written e^-x2)
+LETTER_POWER = re.compile(r"\^((?:-\d{0,2})?)([A-Za-z])(?:\^?(\d))?(?![A-Za-z0-9_^/.(])")
 
 
 def lowered(label: str) -> list[int]:
@@ -48,24 +51,47 @@ def lowered(label: str) -> list[int]:
 
 
 def pretty(label: str) -> str:
-    """A label as shown: x^2 as x², e^-x as e⁻x, C_2 as C₂, x_n as xn (draw.py lowers the n), * as ·, sqrt as √. Only
-    a whole power standing on its own is raised (65^1/3 and x^(1/3) stay as written: there is no superscript slash),
-    and only a subscript of digits or one letter is lowered (E_i; not E_max)."""
-    label = SUBSCRIPT.sub(lambda m: m.group(1).translate(_SUB_DIGITS), label)
-    sup = str.maketrans("0123456789-n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻ⁿ")
-    out, i = "", 0
+    """A label as shown: x^2 as x², e^-x as e⁻x and x^p as xp (draw.py raises the x and the p), C_2 as C₂, x_n as xn
+    (draw.py lowers the n), * as ·, sqrt as √. Only a whole power standing on its own is raised (65^1/3 and x^(1/3)
+    stay as written: there is no superscript slash), and only a subscript of digits or one letter is lowered (E_i; not
+    E_max)."""
+    return _shown(label)[0]
+
+
+def raised(label: str) -> list[tuple[int, int]]:
+    """Which characters of pretty(label) draw.py raises, counting the ones that aren't spaces, each with how many
+    steps: 1 for a letter that is a power (the x of e^-x), 2 for the power of a power (the 2 of e^-x^2)."""
+    text, at = _shown(label)
+    return [(len(text[:i].replace(" ", "")), steps) for i, steps in at]
+
+
+def _shown(label: str) -> tuple[str, list[tuple[int, int]]]:
+    label = SUBSCRIPT.sub(lambda m: m.group(1).translate(_SUB_DIGITS), str(label))
+    label = label.replace("*", "·").replace("sqrt ", "√").replace("sqrt", "√")
+    out, i, at = "", 0, []
     while i < len(label):
+        power = LETTER_POWER.match(label, i)
+        if power:
+            sign, letter, again = power.groups()
+            out += sign.translate(_SUP) + letter.translate(_SUP)
+            if letter != "n":  # ⁿ is a glyph
+                at.append((len(out) - 1, 1))
+            if again:
+                out += again.translate(_SUP)
+                at.append((len(out) - 1, 2))
+            i = power.end()
+            continue
         if label[i] == "^" and i + 1 < len(label):
             j = i + 1
             while j < len(label) and (label[j].isdigit() or (j == i + 1 and label[j] in "-n")):
                 j += 1
-            if j > i + 1 and (j == len(label) or label[j] not in "/.("):
-                out += label[i + 1:j].translate(sup)
+            if j > i + 1 and label[i + 1:j] != "-" and (j == len(label) or label[j] not in "/.("):
+                out += label[i + 1:j].translate(_SUP)
                 i = j
                 continue
         out += label[i]
         i += 1
-    return out.replace("*", "·").replace("sqrt ", "√").replace("sqrt", "√")
+    return out, at
 
 
 _NARROW = set("iljI.,:;'|!()[] ")
