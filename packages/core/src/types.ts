@@ -729,6 +729,32 @@ export interface PrecheckView {
   questions_ready?: QuestionsReady | null;
 }
 
+/**
+ * What a finished lecture check shows the student (pilot fix list: "pre-check feedback"): a score per topic, then each
+ * question with their answer, the right one and its explanation. Never for the baseline: its estimates are the
+ * study's covariate and are not shown (plan/condition-b-plan.md B3). The post-test is a separate instructor bank
+ * (plan/research-design.md §7.5), so showing these answers does not give it away.
+ */
+export interface SittingReview {
+  sitting_id: string;
+  lecture_n: number;
+  /** in the order the check first asked about them */
+  topics: { ku_id: string | null; title: string; correct: number; total: number }[];
+  /** in the order they were asked */
+  answers: {
+    item_id: string;
+    ku_id: string | null;
+    topic_title: string;
+    stem: string;
+    options: string[];
+    chosen: Choice;
+    correct_index: number;
+    /** null for "Not sure yet" */
+    correct: boolean | null;
+    explanation: string;
+  }[];
+}
+
 /** The "What changed and why" card (plan D11). */
 export interface LevelUpdateCard {
   id: string;

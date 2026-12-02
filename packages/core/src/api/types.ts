@@ -3,7 +3,7 @@ import type { Instrument } from "../content/instruments";
 import type {
   AppSettings, BatteryRecord, MisconceptionClip, MisconceptionRequest, MisconceptionVideoView, CalibrationView, Choice, Condition, Confidence, Course, CourseMapView, DemoState, Difficulty, Item,
   AppReportCategory, Jol, KuLevel, Level, LevelsView, LevelUpdateCard, NextSessionCardView, PlaylistView, QuestionReportCategory, ReportCategory,
-  SittingView, StartResultView, VariantView,
+  SittingReview, SittingView, StartResultView, VariantView,
 } from "../types";
 
 /** One report, as the student sends it (content/reports.ts has the words for each category). */
@@ -106,6 +106,8 @@ export interface Api {
   /** Ends the sitting and publishes the levels (D11). */
   finishSitting(id: string): Promise<void>;
   skipSitting(id: string): Promise<void>;
+  /** A finished lecture check's score per topic and its answers with explanations; null for the baseline or a check not finished. */
+  getSittingReview(id: string): Promise<SittingReview | null>;
   pickAllLevels(level: Level, fromQuestion: number): Promise<void>;
   getStartResult(): Promise<StartResultView>;
   keepLevels(): Promise<void>;

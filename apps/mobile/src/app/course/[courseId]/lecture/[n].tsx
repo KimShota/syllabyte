@@ -50,6 +50,8 @@ export default function LectureRoadmap() {
   const insets = useSafeAreaInsets();
   const [preview, setPreview] = useState<Ku | null>(null);
   const saved = useLectureMisconceptionVideos(COURSE.id, Number(n));
+  // the finished check's results (score per topic, answers with explanations); null until it is finished
+  const results = useQuery(() => api.getSittingReview(`lecture-${n}`), [n]);
 
   const lecture = findLecture(Number(n));
   const statuses = lecture ? kuStatuses(lecture, p) : {};
@@ -110,6 +112,18 @@ export default function LectureRoadmap() {
           })}
         </View>
       </ScrollView>
+
+      {!checkDue && results?.answers.length ? <Pressable accessibilityRole="button"
+        accessibilityLabel={`Your check results, ${results.answers.filter((x) => x.correct === true).length} of ${results.answers.length} right`}
+        onPress={() => router.push({ pathname: "/quiz/checked", params: { sitting: `lecture-${n}`, from: "lecture" } })}
+        style={({ pressed }) => [styles.savedVideos, pressed && { opacity: 0.75 }]}>
+        <Icon name="fact-check" size={24} color={colors.primary} />
+        <View style={{ flex: 1, gap: 4 }}>
+          <T variant="bodySemibold">Your check results · {results.answers.filter((x) => x.correct === true).length}/{results.answers.length}</T>
+          <T variant="caption" color={colors.onSurfaceVariant}>Each question with the right answer and why.</T>
+        </View>
+        <Icon name="chevron-right" size={24} color={colors.primary} />
+      </Pressable> : null}
 
       {checkDue ? null : <Pressable accessibilityRole="button" accessibilityLabel={`Videos for your mistakes${saved.videos ? `, ${saved.videos.length} videos` : ""}`}
         onPress={() => router.push({ pathname: "/course/[courseId]/lecture/[n]/mistakes", params: { courseId: COURSE.id, n } })}

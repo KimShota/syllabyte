@@ -41,8 +41,13 @@ short swipeable format.
 - [ ] Learner controls: rigor (intuitive ↔ formal), tone (casual ↔ technical),
       format (dialogue ↔ single-voice lecture); default inferred from the
       pre-check. (P1, P2, P4, P6)
-- [ ] Pre-check feedback: score by topic and an explanation per answer after
+- [x] Pre-check feedback: score by topic and an explanation per answer after
       submitting. (P3, P5)
+  - The lecture check's result screen (app/quiz/checked.tsx) shows "N of M right", a bar per topic, then each
+    question with the student's answer, the right one and the explanation. Core: `getSittingReview`
+    (logic/sittingReview.ts); "Not sure yet" counts as not right.
+  - Not for the baseline: its estimates are the study covariate and stay hidden (condition-b-plan B3). Safe for
+    the post-test, which is a separate instructor-written bank (research-design §7.5).
 - [ ] Lighter pre-check: shorter questions, conceptual checks, at most one
       calculation that needs no paper. (P5, P6)
 - [ ] Show what processing is doing: progress bar with named stages, take the

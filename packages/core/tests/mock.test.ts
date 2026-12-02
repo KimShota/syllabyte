@@ -267,6 +267,31 @@ describe.skipIf(!haveFixtures)("mock API with the real fixtures", () => {
       expect(roles.filter((r) => r.startsWith("review:") && !r.endsWith(":3"))).toHaveLength(2);
     });
 
+    it("a finished check shows a score per topic and every answer with its explanation; the baseline shows none", async () => {
+      await demo.fastOnboard();
+      expect(await api.getSittingReview("week0")).toBeNull();
+      demo.simulateNextWeek();
+      const asked: { id: string; right: boolean }[] = [];
+      for (let i = 0; ; i++) {
+        const v = await api.getSitting("lecture-3");
+        if (!v.current) break;
+        const it = v.current.item;
+        // right, wrong, then "Not sure yet", in turn
+        const choice = i % 3 === 0 ? it.correct_index : i % 3 === 1 ? (it.correct_index + 1) % it.options.length : "not_sure";
+        asked.push({ id: it.id, right: choice === it.correct_index });
+        await api.answerSitting("lecture-3", it.id, choice, 1);
+      }
+      expect(await api.getSittingReview("lecture-3")).toBeNull(); // not finished yet
+      await api.finishSitting("lecture-3");
+      const review = (await api.getSittingReview("lecture-3"))!;
+      expect(review.answers.map((a) => a.item_id)).toEqual(asked.map((a) => a.id));
+      expect(review.answers.map((a) => a.correct === true)).toEqual(asked.map((a) => a.right));
+      expect(review.answers.filter((a) => a.chosen === "not_sure").every((a) => a.correct === null)).toBe(true);
+      expect(review.answers.every((a) => a.explanation.length > 0)).toBe(true);
+      expect(review.topics.reduce((n, t) => n + t.total, 0)).toBe(asked.length);
+      expect(review.topics.reduce((n, t) => n + t.correct, 0)).toBe(asked.filter((a) => a.right).length);
+    });
+
     it("skipping the check changes nothing and removes the card", async () => {
       await demo.fastOnboard();
       const before = await levelsOf();

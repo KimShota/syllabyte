@@ -12,6 +12,7 @@ import {
   batteryInstruments, dueModules, moduleEndTime, newBattery, studyCsv, studyModules, visibleItems, withCourse,
 } from "../logic/instruments";
 import { overallLevel } from "../logic/levels";
+import { sittingReview } from "../logic/sittingReview";
 import { createTask, currentNextSession } from "../logic/nextSession";
 import {
   buildPlaylistState,
@@ -527,6 +528,12 @@ export const mockApi: Api = {
       track("levels_updated", { type: "lecture", id: String(st.lecture_n) }, { up: updates.filter((u) => u.direction === "up").length, down: updates.filter((u) => u.direction === "down").length });
     }
     track("cat_finished", { type: "sitting", id }, { answered: S().sittings[id].answered_ids.length });
+  },
+
+  async getSittingReview(id) {
+    const st = S().sittings[id];
+    if (!st || st.kind !== "lecture" || !st.finished_at || st.skipped) return null;
+    return sittingReview(st, S().responses, itemById, fixtures().course.kus, (t) => topicById(t).title);
   },
 
   async skipSitting(id) {
