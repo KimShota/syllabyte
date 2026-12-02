@@ -158,7 +158,7 @@ export class Uploads {
   constructor(
     private db: Db,
     private courses: Courses,
-    private filesDir: string,
+    readonly filesDir: string,
     private caps: Caps = DEFAULT_CAPS,
     private now: () => number = Date.now,
   ) {

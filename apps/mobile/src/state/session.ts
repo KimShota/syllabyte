@@ -207,6 +207,16 @@ export async function endBackendSession(): Promise<void> {
   await endSession();
 }
 
+/**
+ * Deletes the account on the server, then forgets it here. Events still waiting are dropped, not sent: they belong to
+ * the account being deleted. Throws an ApiError if the server didn't delete it, and the student stays signed in.
+ */
+export async function deleteBackendAccount(): Promise<void> {
+  if (!backend) return;
+  await backend.deleteAccount();
+  await endSession();
+}
+
 /** Try the requests again (the "can't reach the server" banner). */
 export function retryConnection(): void {
   touch();

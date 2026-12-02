@@ -125,6 +125,7 @@ export default function RootLayout() {
         <Stack.Screen name="index" />
         <Stack.Screen name="landing" options={{ animation: "fade", gestureEnabled: false }} />
         <Stack.Screen name="signin" options={{ animation: "slide_from_right" }} />
+        <Stack.Screen name="delete-account" options={{ animation: "slide_from_right" }} />
         <Stack.Screen name="welcome" options={{ animation: "fade" }} />
         <Stack.Screen name="analyzing" options={{ animation: "fade", gestureEnabled: false }} />
         <Stack.Screen name="course/[courseId]/review" options={{ animation: "slide_from_bottom" }} />

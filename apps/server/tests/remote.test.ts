@@ -78,6 +78,15 @@ describe("the phone's backend client", () => {
     expect((await p.backend.api.getMe()).consent).toBeNull();
   });
 
+  it("deletes the account, after which the session is gone", async () => {
+    const s = makeServer();
+    const p = phone(s);
+    await p.signIn("ann@nyu.edu");
+    await p.backend.deleteAccount();
+    await expect(p.backend.session()).rejects.toMatchObject({ status: 401 });
+    expect(s.db.prepare("SELECT 1 FROM users WHERE email = 'ann@nyu.edu'").get()).toBeUndefined();
+  });
+
   it("signs in with an emailed code and then calls the Api like the mock", async () => {
     const s = makeServer();
     const p = phone(s);

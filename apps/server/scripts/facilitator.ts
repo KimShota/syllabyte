@@ -17,7 +17,7 @@ function usage(): never {
 }
 
 if (cmd === "list") {
-  const rows = db.prepare("SELECT participant_code, created_at FROM users ORDER BY created_at").all() as { participant_code: string; created_at: number }[];
+  const rows = db.prepare("SELECT participant_code, created_at FROM users WHERE id != 'u-deleted' ORDER BY created_at").all() as { participant_code: string; created_at: number }[];
   for (const r of rows) console.log(`${r.participant_code}  clock +${getClock(db, r.participant_code)?.offset_days ?? 0} days  first signed in ${new Date(r.created_at).toISOString().slice(0, 10)}`);
   console.log(`${rows.length} participants`);
   process.exit(0);

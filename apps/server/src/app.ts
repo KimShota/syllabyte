@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 import type { UploadOrderEntry } from "@syllabyte/core/api/types";
 import { studyCsv } from "@syllabyte/core/logic/instruments";
 import type { ItemTier } from "@syllabyte/core/types";
+import { deleteAccount } from "./accounts";
 import { Auth, type User } from "./auth";
 import { advanceClock, advanceToModuleEnd, getClock, resetClock } from "./clock";
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
@@ -200,6 +201,12 @@ export function createApp({ db, auth, runner, courses, uploads, workerToken, cor
 
   app.post("/api/session/logout", needUser, (c) => {
     auth.logout(c.get("token"));
+    return c.json({ ok: true });
+  });
+
+  /** Deletes the signed-in account and what is the student's own (src/accounts.ts); their sessions end with it. */
+  app.post("/api/account/delete", needUser, (c) => {
+    deleteAccount(db, uploads.filesDir, c.get("user").id);
     return c.json({ ok: true });
   });
 

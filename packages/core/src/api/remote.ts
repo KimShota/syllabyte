@@ -165,6 +165,10 @@ export function createBackend(o: BackendOptions) {
     async verifyCode(email: string, code: string): Promise<SignedIn> {
       return (await request("/api/auth/verify", { email, code }, false)) as unknown as SignedIn;
     },
+    /** Deletes the signed-in account and the student's own data on the server. Throws an ApiError if it didn't. */
+    async deleteAccount(): Promise<void> {
+      await request("/api/account/delete", {}, true);
+    },
     async logout(): Promise<void> {
       await request("/api/session/logout", {}, true).catch(() => undefined);
     },

@@ -120,6 +120,7 @@ export default function Profile() {
             ) : null}
             <Group label="Help" />
             <Row icon="flag" label="Report a problem" chevron onPress={() => router.push("/report")} />
+            {REMOTE ? <Row icon="delete-outline" label="Delete account" chevron onPress={() => router.push("/delete-account")} /> : null}
             <Pressable
               accessibilityRole="button"
               onPress={() => {
