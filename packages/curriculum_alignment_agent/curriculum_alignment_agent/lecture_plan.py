@@ -7,8 +7,9 @@ learning objective, overlaps merged, narrow units folded in, every slide account
 (so it plans from corrected units) and before `clean_deck_kus` (so ids and links are cleaned after merges).
 
 Code checks the plan (`plan_problems`); problems ask the model once more, then the plan is kept with flags. A plan
-that cannot be applied (a unit made from nothing, or from units that do not exist), or a failed call, keeps the
-candidates as they were, flagged.
+that cannot be applied (a unit made from candidates that do not exist, two units with one id), or a failed call,
+keeps the candidates as they were, flagged. A unit made from no candidate (an essential extraction missed) is checked
+for the slides' slips like the candidates were.
 """
 
 from __future__ import annotations
@@ -36,7 +37,8 @@ class Essential(BaseModel):
 
 class PlannedUnit(BaseModel):
     id: str = Field(description="the unit's id; a candidate's id when the unit is that candidate, kept or grown")
-    from_ids: list[str] = Field(description="the candidate ids it is made from, the main one first; never empty")
+    from_ids: list[str] = Field(description="the candidate ids it is made from, the main one first; [] for a new unit "
+                                            "teaching an essential no candidate teaches")
     title: str
     short_title: str = Field(description="2 to 4 words for a phone screen")
     summary: str
@@ -46,6 +48,8 @@ class PlannedUnit(BaseModel):
     supporting: list[str] = Field(description="ids of units it may recall in one line, not teach")
     excludes: list[Exclusion] = Field(description="what it leaves out because another unit teaches it")
     slides: list[int] = Field(description="this deck's slide numbers it draws from")
+    visual_idea: str = Field(description="one sentence: how its video could picture it; the main candidate's when it "
+                                         "still fits")
 
 
 class LeftOutSlide(BaseModel):
@@ -76,7 +80,7 @@ PLAN_SYSTEM = """You plan one lecture's short videos for SyllaByte, which turns 
 
 Return the lecture's final units. Each is one learning objective with its own video; together they cover the lecture's essential concepts, applications and reasoning tasks.
 
-First list the lecture's essentials: its key concepts, applications and reasoning tasks, each with its slides and the final unit that teaches it.
+First list the lecture's essentials from the slides themselves, slide by slide, before you look at the candidates: every definition, theorem, proposition, proof, algorithm, method and worked application the slides state or work through, each with its slides and the final unit that teaches it. Leave out only what is not taught (a passing remark, a reference, admin). The candidates miss things: an essential no candidate teaches gets a unit, a new one if no candidate is close (from_ids []), or folded into the unit it belongs with.
 
 Then the units, by these rules:
 - Merge two candidates that share an objective, or teach the same result from the same slides.
@@ -87,11 +91,11 @@ Then the units, by these rules:
 - Cover the lecture: every essential is some unit's objective or in its covers.
 
 Each unit:
-- id: a candidate's id when it keeps one; a new id like "ku-clt-from-lln" otherwise. from_ids: the candidates it is made from, the main one first. Every candidate is in some unit's from_ids or in dropped, with a reason.
+- id: a candidate's id when it keeps one; a new id like "ku-clt-from-lln" otherwise. from_ids: the candidates it is made from, the main one first; [] only for a new unit teaching an essential no candidate teaches. Every candidate is in some unit's from_ids or in dropped, with a reason.
 - objective: one sentence, "After this video you can ...", with one main verb (state, explain why, prove, compute, choose, trace). Two verbs joined by "and" are two objectives.
 - unit_type: concept (what it is and why it holds), application (use it on a problem) or reasoning (a proof, comparing methods, finding the error).
 - covers: what its video teaches, short phrases. supporting: ids of units (this lecture's final ids or earlier lectures' ids) it may recall in one line, not teach. excludes: what it leaves out because another unit teaches it, with that unit's id, e.g. {"what": "the MGF proof", "unit": "ku-clt-mgf-proof"}.
-- title, short_title and summary: keep the candidates' wording where it still fits; a candidate's summary may hold a correction of the slides, so never bring back what the slides say instead.
+- title, short_title, summary and visual_idea: keep the candidates' wording where it still fits; a candidate's summary may hold a correction of the slides, so never bring back what the slides say instead.
 - slides: the slides it draws from. Every slide of the deck is in some unit's slides or in left_out, with a reason.
 
 Learning outcomes: the slides are the source. If the syllabus states learning outcomes, list the ones this lecture addresses, each quoted word for word, with the units that teach it; one the slides touch that no unit teaches gets units [] and a reason in uncovered. Never make a unit for an outcome the slides do not teach. Leave out outcomes that belong to other lectures. No outcomes in the syllabus: outcomes is []."""
@@ -137,8 +141,6 @@ def structural_problems(plan: LecturePlan, candidates: list[UploadKU]) -> list[s
         if u.id in seen:
             problems.append(f"two units have the id {u.id}")
         seen.add(u.id)
-        if not u.from_ids:
-            problems.append(f"unit {u.id} is made from no candidate (from_ids is empty)")
         unknown = [c for c in u.from_ids if c not in cand]
         if unknown:
             problems.append(f"unit {u.id}: from_ids names no candidate: {', '.join(unknown)}")
@@ -228,10 +230,27 @@ _BLOOM = ["remember", "understand", "apply", "analyze", "evaluate", "create"]
 _LOAD = ["low", "medium", "high"]
 
 
+def _new_unit(u: PlannedUnit) -> UploadKU:
+    """The starting fields of a unit the plan made for an essential no candidate taught: medium on every scale. Its
+    statement has not been checked for the slides' slips yet (new_unit_ids; extract_deck_kus checks it)."""
+    return UploadKU(
+        id=u.id, title=u.title, short_title=u.short_title, summary=u.summary, bloom_level="understand",
+        cognitive_load="medium", visual_idea=u.visual_idea, short_worthiness=3,
+        short_worthiness_reason="a unit the lecture plan added for an essential no extracted unit taught",
+        kind="procedure" if u.unit_type == "application" else "concept",
+    )
+
+
+def new_unit_ids(record: dict) -> list[str]:
+    """The units a plan made from no candidate."""
+    return list(record.get("new_units", []))
+
+
 def apply_plan(plan: LecturePlan, candidates: list[UploadKU], deck: SlideDeck, earlier_ids: set[str]) -> list[UploadKU]:
     """The final units. Each starts from its main candidate; a merged unit keeps the highest Bloom level, load,
     difficulty and worthiness of its candidates, all their corrections, and their prerequisites. Links to a candidate
-    that was merged away point to the unit that took it. Ids are made unique later, by clean_deck_kus."""
+    that was merged away point to the unit that took it. A unit made from no candidate starts from `_new_unit`. Ids
+    are made unique later, by clean_deck_kus."""
     by_id = {k.id: k for k in candidates}
     final = {u.id for u in plan.units}
     owner: dict[str, str] = {}
@@ -256,7 +275,7 @@ def apply_plan(plan: LecturePlan, candidates: list[UploadKU], deck: SlideDeck, e
 
     out: list[UploadKU] = []
     for u in plan.units:
-        srcs = [by_id[c] for c in u.from_ids]
+        srcs = [by_id[c] for c in u.from_ids] or [_new_unit(u)]
         base = srcs[0]
         corrections = list(dict.fromkeys(s.correction.strip() for s in srcs if s.correction.strip()))
         kind = base.kind or ("procedure" if u.unit_type == "application" else "concept")
@@ -265,6 +284,7 @@ def apply_plan(plan: LecturePlan, candidates: list[UploadKU], deck: SlideDeck, e
             "title": u.title.strip() or base.title,
             "short_title": u.short_title.strip() or base.short_title,
             "summary": u.summary.strip() or base.summary,
+            "visual_idea": u.visual_idea.strip() or base.visual_idea,
             "objective": u.objective.strip(),
             "unit_type": u.unit_type,
             "kind": kind,
@@ -349,7 +369,8 @@ def plan_lecture(
         "applied": True,
         "candidates": len(candidates),
         "units": len(units),
-        "merges": [{"unit": u.id, "from": u.from_ids} for u in plan.units if u.from_ids != [u.id]],
+        "merges": [{"unit": u.id, "from": u.from_ids} for u in plan.units if u.from_ids and u.from_ids != [u.id]],
+        "new_units": [u.id for u in plan.units if not u.from_ids],
         "essentials": [e.model_dump() for e in plan.essentials],
         "left_out": [s.model_dump() for s in plan.left_out],
         "dropped": [d.model_dump() for d in plan.dropped],

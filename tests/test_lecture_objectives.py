@@ -101,6 +101,7 @@ def unit(id_: str, from_ids, slides, unit_type="concept", objective=None, suppor
         id=id_, from_ids=list(from_ids), title=f"T {id_}", short_title=id_, summary=f"S {id_}",
         objective=objective or f"After this video you can state {id_}.", unit_type=unit_type, covers=["x"],
         supporting=list(supporting), excludes=[Exclusion(what=w, unit=u) for w, u in excludes], slides=list(slides),
+        visual_idea="",
     )
 
 
@@ -245,6 +246,41 @@ def test_a_plan_naming_unknown_candidates_is_not_applied(monkeypatch):
     units, record = run_plan()
     assert units == CANDS and not record["applied"]
     assert "ku-invented" in record["flags"][0]
+
+
+def test_an_essential_no_candidate_taught_gets_a_new_unit_with_medium_fields():
+    plan = good_plan()
+    new = unit("ku-correlation", [], [2, 4], unit_type="reasoning").model_copy(update={"visual_idea": "a scatter on a line"})
+    plan.units.append(new)
+    assert plan_problems(plan, CANDS, DECK4, set(), SYLLABUS)[0] == []
+    out = {k.id: k for k in apply_plan(plan, CANDS, DECK4, set())}
+    k = out["ku-correlation"]
+    assert k.visual_idea == "a scatter on a line" and k.kind == "concept" and k.cognitive_load == "medium"
+    assert k.correction == "" and k.prerequisites == []
+
+
+def test_only_the_new_units_are_checked_for_slips(monkeypatch):
+    from curriculum_alignment_agent import deck_kus
+
+    plan = good_plan()
+    plan.units.append(unit("ku-correlation", [], [4], unit_type="reasoning"))
+    fake_calls(monkeypatch, plan)
+    monkeypatch.setattr(deck_kus, "structured", lambda **kw: UploadKUList(knowledge_units=CANDS))
+    checked: list[list[str]] = []
+
+    def check(kus, deck, **kw):
+        checked.append([k.id for k in kus])
+        return [k.model_copy(update={"summary": "checked"}) for k in kus]
+
+    monkeypatch.setattr(deck_kus, "check_kus", check)
+    record: dict = {}
+    out = deck_kus.extract_deck_kus(
+        course_name="Prob", syllabus_text=SYLLABUS, lecture_n=9, lecture_title="Limits", deck=DECK4, earlier=[],
+        taken_ids=set(), plan_record=record)
+    assert checked == [[k.id for k in CANDS], ["ku-correlation"]]
+    assert record["new_units"] == ["ku-correlation"]
+    by_id = {k.id: k for k in out}
+    assert by_id["ku-correlation"].summary == "checked" and by_id["ku-clt"].summary == "S ku-clt"
 
 
 def test_a_failed_plan_call_keeps_the_extracted_units():

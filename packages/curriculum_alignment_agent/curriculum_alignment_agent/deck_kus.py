@@ -82,7 +82,7 @@ def extract_deck_kus(
     """The deck's KUs, with ids unique in the course and prerequisites only to this deck or earlier lectures. The
     candidates are checked for slips, then planned as a lecture (lecture_plan.py); `plan_record`, when given, gets
     the plan's record (merges, slides left out, syllabus outcomes, flags)."""
-    from curriculum_alignment_agent.lecture_plan import plan_lecture  # it imports this module
+    from curriculum_alignment_agent.lecture_plan import new_unit_ids, plan_lecture  # it imports this module
     context = (
         f"Course: {course_name}\n\n=== SYLLABUS ===\n{syllabus_text}\n\n"
         f"=== KNOWLEDGE UNITS OF EARLIER LECTURES ===\n{_earlier_text(earlier)}\n\n"
@@ -102,6 +102,10 @@ def extract_deck_kus(
         kus, deck, course_name=course_name, syllabus_text=syllabus_text, lecture_n=lecture_n,
         lecture_title=lecture_title, earlier=earlier, model=model, manifest=manifest,
     )
+    # a unit the plan added for an essential no candidate taught has not been checked for the slides' slips
+    if new := set(new_unit_ids(record)):
+        checked = {k.id: k for k in check_kus([k for k in kus if k.id in new], deck, manifest=manifest)}
+        kus = [checked.get(k.id, k) for k in kus]
     if plan_record is not None:
         plan_record.update(record)
     return clean_deck_kus(kus, deck, {k.id for k in earlier}, taken_ids)
