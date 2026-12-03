@@ -143,6 +143,8 @@ _REACH = {
         "end the argument on its conclusion, said in words (\"so the sample mean converges to mu in probability\").",
     ],
     "application": [
+        "state the method or formula in general once (\"P of X equals k is e to the minus lambda, lambda to the k, "
+        "over k factorial\"), then use it;",
         "carry the worked example to its final answer: the number is computed and said aloud, and the condition the "
         "method needs is checked;",
     ],
@@ -173,7 +175,8 @@ def scope_lines(ku: KnowledgeUnit, use: Literal["video", "questions", "critic"])
             out.append(f"  objective (this video's one goal: the initiate segment states it, worded for this viewer's "
                        f"level, and the video reaches it by the end): {objective}")
         if covers:
-            out.append(f"  covers (what this video teaches): {covers}")
+            out.append(f"  covers (what this video teaches; where it lists several examples, ONE worked example is "
+                       f"enough, the rest at most named): {covers}")
         if supporting:
             out.append(f"  supporting (recall each in one line at most: name it and use its result; never re-derive "
                        f"or re-explain it, and never ask the viewer about it): {supporting}")
@@ -198,7 +201,8 @@ def scope_lines(ku: KnowledgeUnit, use: Literal["video", "questions", "critic"])
     if objective:
         out.append(f"Its objective: {objective}")
     if covers:
-        out.append(f"It should teach: {covers}")
+        out.append(f"It should teach: {covers} (one worked example is enough: an example listed but not worked is "
+                   f"not a fault)")
     if supporting:
         out.append(f"It may recall in one line, not teach: {supporting}")
     if excludes:

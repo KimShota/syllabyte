@@ -341,7 +341,7 @@ Write the 5-segment CLT-bLM script for this Knowledge Unit now.
 def test_the_script_prompt_carries_the_objective_and_what_to_leave_out():
     p = build_script_prompt(NEW, "SLIDES")
     assert "  objective (this video's one goal" in p and NEW.objective in p
-    assert "covers (what this video teaches): standardized sum; the 1/sqrt(n) scale" in p
+    assert "ONE worked example is enough, the rest at most named): standardized sum; the 1/sqrt(n) scale" in p
     assert "never ask the viewer about it): weak lln" in p
     assert "leave them out" in p and "the MGF proof" in p
     assert "visual_idea (suggestion, not mandatory): x\n  objective" in p and "\n\nSource material" in p
@@ -399,6 +399,7 @@ def test_the_video_brief_says_what_reaching_the_objective_takes_for_each_unit_ty
     assert "every step of the argument the slides give" in proof and "conclusion, said in words" in proof
     applied = build_script_prompt(NEW.model_copy(update={"unit_type": "application"}), "S")
     assert "final answer: the number is computed and said aloud" in applied and "every step of the argument" not in applied
+    assert "state the method or formula in general once" in applied
     concept = build_script_prompt(NEW, "S")
     assert "precisely once, in general and with its conditions" in concept
     for p in (proof, applied, concept):
