@@ -154,11 +154,14 @@ def run_deck_job(
     manifest = manifest or RunManifest(run_id=f"deck-{payload['deck_id']}")
     _, deck = read_deck(pdf_path, work_dir, payload["deck_id"])
     earlier = [EarlierKu.model_validate(k) for k in payload.get("earlier", [])]
+    plan_record: dict = {}
     kus = extract_deck_kus(
         course_name=payload["course_name"], syllabus_text=payload["syllabus_text"], lecture_n=payload["lecture_n"],
         lecture_title=payload["lecture_title"], deck=deck, earlier=earlier, taken_ids=set(payload.get("taken_ids", [])),
-        model=model, manifest=manifest,
+        model=model, manifest=manifest, plan_record=plan_record,
     )
+    for f in plan_record.get("flags", []):
+        log(f"deck {payload['deck_id']}: lecture plan: {f}")
     # a deck with nothing to teach (a review session's announcement) is a lecture without KUs, so without a check
     items: list[Item] = []
     flags: list[dict] = []
@@ -175,6 +178,7 @@ def run_deck_job(
                 | ({"teaser": teasers[k.id]} if k.id in teasers else {}) for k in kus],
         "items": [i.model_dump(mode="json") for i in items],
         "flags": flags,
+        "lecture_plan": plan_record,
         "cost_usd": round(manifest.total_cost_usd(PRICE_PER_MTOK, CACHE_READ_SHARE), 4),
     }
 

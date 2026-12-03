@@ -34,3 +34,15 @@ def _no_glossary_calls(monkeypatch):
         raise AssertionError("a test tried to write a glossary with the API; fake glossary.structured instead")
 
     monkeypatch.setattr(glossary, "structured", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_lecture_plan_calls(monkeypatch):
+    """Extraction plans each lecture with an LLM call; here it fails, so the extracted units are kept (as when the
+    call fails live). Tests of the plan fake lecture_plan.structured themselves."""
+    from curriculum_alignment_agent import lecture_plan
+
+    def refuse(**kw):
+        raise AssertionError("a test tried to plan a lecture with the API; fake lecture_plan.structured instead")
+
+    monkeypatch.setattr(lecture_plan, "structured", refuse)

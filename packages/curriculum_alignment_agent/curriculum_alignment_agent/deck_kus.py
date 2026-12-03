@@ -77,8 +77,12 @@ def extract_deck_kus(
     taken_ids: set[str],
     model: str = DEFAULT_MODEL,
     manifest: RunManifest | None = None,
+    plan_record: dict | None = None,
 ) -> list[UploadKU]:
-    """The deck's KUs, with ids unique in the course and prerequisites only to this deck or earlier lectures."""
+    """The deck's KUs, with ids unique in the course and prerequisites only to this deck or earlier lectures. The
+    candidates are checked for slips, then planned as a lecture (lecture_plan.py); `plan_record`, when given, gets
+    the plan's record (merges, slides left out, syllabus outcomes, flags)."""
+    from curriculum_alignment_agent.lecture_plan import plan_lecture  # it imports this module
     context = (
         f"Course: {course_name}\n\n=== SYLLABUS ===\n{syllabus_text}\n\n"
         f"=== KNOWLEDGE UNITS OF EARLIER LECTURES ===\n{_earlier_text(earlier)}\n\n"
@@ -94,6 +98,12 @@ def extract_deck_kus(
         max_tokens=32000, manifest=manifest,
     )
     kus = check_kus(out.knowledge_units, deck, manifest=manifest)
+    kus, record = plan_lecture(
+        kus, deck, course_name=course_name, syllabus_text=syllabus_text, lecture_n=lecture_n,
+        lecture_title=lecture_title, earlier=earlier, model=model, manifest=manifest,
+    )
+    if plan_record is not None:
+        plan_record.update(record)
     return clean_deck_kus(kus, deck, {k.id for k in earlier}, taken_ids)
 
 

@@ -129,7 +129,8 @@ objective". The CLI path (`extract_kus_from_deck`) gets the same text, so benchm
 - Existing courses: their KUs, ids, banks, levels and videos stay. Only lectures uploaded after this ships are planned.
   Pilot data dirs are never re-extracted (DO NOT TOUCH).
 - The app and server: KU JSON passes through (`deckResult` stores it, `videoPayload` sends `found.ku`), so new fields
-  reach the worker without server changes. The app shows `short_title`; it could show `objective` under it later.
+  reach the worker without server changes. One server change (step 2): `deckResult` keeps the deck job's
+  `lecture_plan` record (merges, slides left out, outcomes, flags) in the deck's `result_json`; nothing shows it yet. The app shows `short_title`; it could show `objective` under it later.
 - Levels (pre-check) and emphasis (student) are unchanged.
 
 ## Build order (each a commit with its tests)

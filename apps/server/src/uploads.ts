@@ -1083,6 +1083,7 @@ export class Uploads {
     // no KUs is allowed: a deck with nothing to teach is a lecture with no check
     if (!Array.isArray(r.kus)) throw new UploadError("a deck result needs kus");
     const result: DeckResult = { kus: r.kus, items: Array.isArray(r.items) ? r.items : [] };
+    if (r.lecture_plan && typeof r.lecture_plan === "object") result.lecture_plan = r.lecture_plan;
     this.courses.setDeckResult(j.target_id, result);
     const fx = this.courses.fixtures(j.course_id!);
     const first = fx.course.lectures.find((l) => fx.course.kus.some((k) => k.lecture_n === l.n));

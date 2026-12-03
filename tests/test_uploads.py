@@ -223,6 +223,8 @@ def test_a_deck_job_returns_kus_with_tier_difficulties_and_no_questions(tmp_path
     out = upload_jobs.run_deck_job(deck_payload(), pdf, tmp_path / "work", log=lambda m: None)
     assert [(k["id"], k["prerequisites"]) for k in out["kus"]] == [("ku-gamma", ["ku-alpha"]), ("ku-delta", ["ku-gamma"])]
     assert out["items"] == []
+    # the plan call fails in tests (conftest), so the extracted units are kept, and the record says so
+    assert out["lecture_plan"]["applied"] is False
     # difficulty 0: the plain tier offsets, ordered
     assert out["kus"][0]["tier_difficulty"] == {"basic": -1.0, "applied": 0.0, "advanced": 1.0}
 

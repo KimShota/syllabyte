@@ -63,3 +63,195 @@ def test_objective_fields_survive_cleaning():
     out = clean_deck_kus([k], DECK, earlier_ids=set(), taken_ids=set())
     assert out[0].objective.startswith("After this video") and out[0].unit_type == "concept"
     assert out[0].covers == ["standardized sum"]
+
+
+# --------------------------------------------------------------------------
+# the lecture plan step (lecture_plan.py), model calls faked
+# --------------------------------------------------------------------------
+
+from curriculum_alignment_agent import lecture_plan  # noqa: E402
+from curriculum_alignment_agent.deck_kus import EarlierKu  # noqa: E402
+from curriculum_alignment_agent.lecture_plan import (  # noqa: E402
+    DroppedCandidate, Essential, LeftOutSlide, LecturePlan, Outcome, PlannedUnit, apply_plan, plan_lecture, plan_problems,
+)
+
+DECK4 = SlideDeck(name="ch9", source_path="ch9.txt", slides=[Slide(deck_name="ch9", slide_number=n, text=f"page {n}") for n in (1, 2, 3, 4)])
+SYLLABUS = "Learning outcomes: Students will be able to apply the central limit theorem to sample means."
+
+
+def cand(id_: str, slides, prereqs=(), **extra) -> UploadKU:
+    return UploadKU(**{
+        "id": id_, "title": id_, "short_title": id_, "summary": f"about {id_}", "bloom_level": "understand",
+        "cognitive_load": "low", "prerequisites": list(prereqs),
+        "source_refs": [SlideRef(deck_name="ch9", slide_number=n) for n in slides],
+        "visual_idea": f"picture of {id_}", "short_worthiness": 3, "short_worthiness_reason": "x", **extra,
+    })
+
+
+CANDS = [
+    cand("ku-lln", [2]),
+    cand("ku-lln-to-clt", [3], ["ku-lln"]),
+    cand("ku-clt-statement", [3], ["ku-lln-to-clt"], bloom_level="apply", correction="The slide drops 'finite variance'."),
+    cand("ku-clt-mgf-proof", [4], ["ku-clt-statement"]),
+]
+
+
+def unit(id_: str, from_ids, slides, unit_type="concept", objective=None, supporting=(), excludes=()) -> PlannedUnit:
+    return PlannedUnit(
+        id=id_, from_ids=list(from_ids), title=f"T {id_}", short_title=id_, summary=f"S {id_}",
+        objective=objective or f"After this video you can state {id_}.", unit_type=unit_type, covers=["x"],
+        supporting=list(supporting), excludes=[Exclusion(what=w, unit=u) for w, u in excludes], slides=list(slides),
+    )
+
+
+def good_plan(**changes) -> LecturePlan:
+    plan = LecturePlan(
+        essentials=[Essential(what="CLT", unit_type="concept", slides=[3], unit="ku-clt")],
+        units=[
+            unit("ku-lln", ["ku-lln"], [2]),
+            unit("ku-clt", ["ku-clt-statement", "ku-lln-to-clt"], [3], excludes=[("the MGF proof", "ku-clt-mgf-proof")]),
+            unit("ku-clt-mgf-proof", ["ku-clt-mgf-proof"], [4], unit_type="reasoning", supporting=["ku-clt-statement"]),
+        ],
+        left_out=[LeftOutSlide(slide=1, reason="title")],
+        dropped=[],
+        outcomes=[Outcome(text="apply the central limit theorem to sample means", units=["ku-clt"], uncovered="")],
+    )
+    return plan.model_copy(update=changes)
+
+
+def test_a_good_plan_has_no_problems():
+    problems, flags = plan_problems(good_plan(), CANDS, DECK4, set(), SYLLABUS)
+    assert problems == [] and flags == []
+
+
+def test_a_merge_points_prerequisites_and_supporting_links_at_the_unit_that_took_the_candidate():
+    out = {k.id: k for k in apply_plan(good_plan(), CANDS, DECK4, set())}
+    assert list(out) == ["ku-lln", "ku-clt", "ku-clt-mgf-proof"]
+    # ku-clt-statement needed ku-lln-to-clt, merged into the same unit: no self link; ku-lln-to-clt needed ku-lln
+    assert out["ku-clt"].prerequisites == ["ku-lln"]
+    # the proof needed ku-clt-statement, now ku-clt; its supporting link follows too
+    assert out["ku-clt-mgf-proof"].prerequisites == ["ku-clt"]
+    assert out["ku-clt-mgf-proof"].supporting == ["ku-clt"]
+    assert [(e.what, e.unit) for e in out["ku-clt"].excludes] == [("the MGF proof", "ku-clt-mgf-proof")]
+
+
+def test_a_merged_unit_keeps_its_candidates_corrections_and_highest_level():
+    out = {k.id: k for k in apply_plan(good_plan(), CANDS, DECK4, set())}
+    clt = out["ku-clt"]
+    assert clt.correction == "The slide drops 'finite variance'."
+    assert clt.bloom_level == "apply"
+    assert clt.visual_idea == "picture of ku-clt-statement"  # from the main candidate
+    assert clt.objective.startswith("After this video") and clt.unit_type == "concept"
+    assert [(r.deck_name, r.slide_number) for r in clt.source_refs] == [("ch9", 3)]
+
+
+def test_a_slide_in_no_unit_and_not_left_out_is_a_problem():
+    problems, _ = plan_problems(good_plan(left_out=[]), CANDS, DECK4, set(), SYLLABUS)
+    assert any("slides neither in a unit nor left out: 1" in p for p in problems)
+
+
+def test_a_candidate_in_no_unit_and_not_dropped_is_a_problem():
+    plan = good_plan()
+    plan.units[2] = unit("ku-other", ["ku-lln"], [4], unit_type="reasoning")
+    problems, _ = plan_problems(plan, CANDS, DECK4, set(), SYLLABUS)
+    assert any("not dropped: ku-clt-mgf-proof" in p for p in problems)
+
+
+def test_two_units_on_the_same_slides_are_a_problem_unless_one_is_the_others_proof():
+    plan = good_plan()
+    plan.units[2] = unit("ku-clt-mgf-proof", ["ku-clt-mgf-proof"], [3], unit_type="reasoning")
+    plan.left_out.append(LeftOutSlide(slide=4, reason="x"))
+    assert not any("same slides" in p for p in plan_problems(plan, CANDS, DECK4, set(), SYLLABUS)[0])
+    plan.units[2] = unit("ku-clt-mgf-proof", ["ku-clt-mgf-proof"], [3], unit_type="concept")
+    assert any("same slides" in p for p in plan_problems(plan, CANDS, DECK4, set(), SYLLABUS)[0])
+
+
+def test_links_to_nothing_or_to_itself_are_problems():
+    plan = good_plan()
+    plan.units[0] = unit("ku-lln", ["ku-lln"], [2], supporting=["ku-lln", "ku-nowhere", "ku-old"])
+    problems, _ = plan_problems(plan, CANDS, DECK4, {"ku-old"}, SYLLABUS)
+    assert any("supporting names ku-lln, ku-nowhere" in p for p in problems)
+
+
+def test_an_objective_that_reads_as_two_is_flagged_not_retried():
+    plan = good_plan()
+    plan.units[0] = unit("ku-lln", ["ku-lln"], [2], objective="After this video you can state the LLN and prove it.")
+    problems, flags = plan_problems(plan, CANDS, DECK4, set(), SYLLABUS)
+    assert problems == [] and any("two objectives" in f for f in flags)
+
+
+def test_an_outcome_must_be_quoted_from_the_syllabus_and_an_uncovered_one_is_a_flag():
+    plan = good_plan(outcomes=[
+        Outcome(text="understand everything about limits", units=["ku-clt"], uncovered=""),
+        Outcome(text="Apply the Central Limit Theorem to sample means.", units=[], uncovered="only stated, no examples"),
+    ])
+    problems, flags = plan_problems(plan, CANDS, DECK4, set(), SYLLABUS)
+    assert any("not found word for word" in p and "everything" in p for p in problems)
+    assert any("not taught by any unit" in f and "only stated" in f for f in flags)
+
+
+def test_a_unit_count_outside_the_band_is_flagged():
+    plan = good_plan(units=[unit("ku-all", [k.id for k in CANDS], [2, 3, 4])], essentials=[], outcomes=[])
+    _, flags = plan_problems(plan, CANDS, DECK4, set(), SYLLABUS)
+    assert any("1 units for 3 content slides" in f for f in flags)
+
+
+def test_a_review_only_lecture_gives_no_units():
+    plan = LecturePlan(
+        essentials=[], units=[], outcomes=[],
+        left_out=[LeftOutSlide(slide=n, reason="repeats lecture 8") for n in (1, 2, 3, 4)],
+        dropped=[DroppedCandidate(candidate=k.id, reason="repeats ku-old") for k in CANDS],
+    )
+    assert plan_problems(plan, CANDS, DECK4, {"ku-old"}, SYLLABUS) == ([], [])
+    assert apply_plan(plan, CANDS, DECK4, {"ku-old"}) == []
+
+
+def fake_calls(monkeypatch, *answers):
+    calls: list[str] = []
+
+    def fake(**kw):
+        calls.append(kw["content"][-1]["text"])
+        return answers[len(calls) - 1]
+
+    monkeypatch.setattr(lecture_plan, "structured", fake)
+    return calls
+
+
+def run_plan(cands=CANDS):
+    return plan_lecture(cands, DECK4, course_name="Prob", syllabus_text=SYLLABUS, lecture_n=9, lecture_title="Limits",
+                        earlier=[EarlierKu(id="ku-old", title="Old", summary="", lecture_n=8)])
+
+
+def test_a_plan_with_problems_is_asked_for_once_more_with_them(monkeypatch):
+    calls = fake_calls(monkeypatch, good_plan(left_out=[]), good_plan())
+    units, record = run_plan()
+    assert len(calls) == 2 and "slides neither in a unit nor left out: 1" in calls[1]
+    assert [u.id for u in units] == ["ku-lln", "ku-clt", "ku-clt-mgf-proof"]
+    assert record["applied"] and record["flags"] == []
+    assert record["merges"] == [{"unit": "ku-clt", "from": ["ku-clt-statement", "ku-lln-to-clt"]}]
+
+
+def test_problems_left_after_the_second_answer_are_kept_as_flags(monkeypatch):
+    fake_calls(monkeypatch, good_plan(left_out=[]), good_plan(left_out=[]))
+    units, record = run_plan()
+    assert record["applied"] and len(units) == 3
+    assert any("slides neither in a unit nor left out" in f for f in record["flags"])
+
+
+def test_a_plan_naming_unknown_candidates_is_not_applied(monkeypatch):
+    bad = good_plan()
+    bad.units[0] = unit("ku-lln", ["ku-invented"], [2])
+    fake_calls(monkeypatch, bad, bad)
+    units, record = run_plan()
+    assert units == CANDS and not record["applied"]
+    assert "ku-invented" in record["flags"][0]
+
+
+def test_a_failed_plan_call_keeps_the_extracted_units():
+    units, record = run_plan()  # conftest makes the call fail
+    assert units == CANDS and not record["applied"]
+
+
+def test_the_plan_schema_stays_inside_the_structured_output_limits():
+    optional, union = optional_and_union_fields(LecturePlan.model_json_schema())
+    assert optional <= 24 and union <= 16
