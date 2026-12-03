@@ -12,12 +12,16 @@ that one file and its images:
     }
 
 `voice` is a Kokoro voice id; its first letter is its accent ("a" American, "b" British).
+`caption_colour` (optional, "#RRGGBB") is the colour of that character's captions, so a viewer can tell who is
+speaking from the words alone. Left out, the explainer's are white and the peer's pale lavender: both stay apart
+from the colour-key colours (models.KeyColour) that captions use for the diagram's terms.
 """
 
 from __future__ import annotations
 
 import hashlib
 import os
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -28,6 +32,7 @@ from syllabyte_common.models import Speaker
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CAST_DIR = REPO_ROOT / "media" / "characters"
 CAST_FILE = "cast.json"
+DEFAULT_CAPTION_COLOURS = {"explainer": "#FFFFFF", "peer": "#C9B8FF"}
 
 
 class Character(BaseModel):
@@ -35,6 +40,7 @@ class Character(BaseModel):
     image: str  # file in the cast directory: a PNG with a transparent background
     voice: str  # Kokoro voice id
     side: Literal["left", "right"]
+    caption_colour: str | None = None  # "#RRGGBB"; None: the role's default (DEFAULT_CAPTION_COLOURS)
 
 
 class Cast(BaseModel):
@@ -43,6 +49,10 @@ class Cast(BaseModel):
 
     def of(self, speaker: Speaker) -> Character:
         return self.explainer if speaker == "explainer" else self.peer
+
+    def caption_colour(self, speaker: Speaker) -> tuple[int, int, int]:
+        hex_ = (self.of(speaker).caption_colour or DEFAULT_CAPTION_COLOURS[speaker]).lstrip("#")
+        return tuple(int(hex_[i: i + 2], 16) for i in (0, 2, 4))
 
 
 class CastError(Exception):
@@ -65,6 +75,12 @@ def load_cast(directory: Path | None = None) -> Cast:
             raise CastError(f"{path}: the {role}'s image {image} does not exist")
     if cast.explainer.side == cast.peer.side:
         raise CastError(f"{path}: the two characters need different sides")
+    for role in ("explainer", "peer"):
+        colour = getattr(cast, role).caption_colour
+        if colour is not None and not re.fullmatch(r"#[0-9A-Fa-f]{6}", colour):
+            raise CastError(f"{path}: the {role}'s caption_colour {colour!r} is not #RRGGBB")
+    if cast.caption_colour("explainer") == cast.caption_colour("peer"):
+        raise CastError(f"{path}: the two characters need different caption colours")
     return cast
 
 

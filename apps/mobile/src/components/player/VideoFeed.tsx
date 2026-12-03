@@ -9,14 +9,14 @@ import { uid } from "@syllabyte/core/util";
 import { COURSE } from "@/data/course";
 import { kuEyebrow } from "@/data/selectors";
 import type { Ku } from "@/data/types";
-import { usePrefs, type Speed } from "@/state/app";
+import { getPrefs, setPrefs, usePrefs, type Speed } from "@/state/app";
 import { sendLearning } from "@/state/learningOutbox";
 import { EngagementPrompt } from "./EngagementPrompt";
 import { clipDecision } from "./clipTiming";
 import { MisconceptionClipCard } from "./MisconceptionClipCard";
 import { buildFeedItems, feedKey, type ClipInsertion, type FeedItem, type ReadyClip } from "./misconceptionFeed";
 import { whenSaved } from "./learningSync";
-import { PlayerPage, type PlayerCommand } from "./PlayerPage";
+import { PlayerPage, type NextPage, type PlayerCommand } from "./PlayerPage";
 
 /** Light status bar only while a dark feed is the focused screen. */
 export function useDarkStatusBar() {
@@ -38,6 +38,8 @@ const KEEP_OPEN_MS = 60_000;
 const CLIP_POLL_MS = 10_000;
 /** A clip put off with "Later" is offered again at the next move to another video, this many times in a feed visit. */
 const CLIP_REOFFERS = 1;
+/** Until a student has swiped the feed by hand, the end of a video lifts the page this far to show the next one below. */
+const NUDGE_PX = 110;
 
 /**
  * A vertical swipe feed of full-screen videos: one page at a time, and only the page on screen plays. Speed
@@ -257,6 +259,26 @@ export function VideoFeed({ kus, startIndex, end, savedClips }: { kus: readonly 
     if (action === "rewatch") goTo(r.videoId, r.replayFrom);
   }
 
+  // The feed scrolls, which pilot students did not see (P5): at the end of a video the page says so (PlayerPage), and
+  // until the student has swiped by hand, the feed also lifts once a visit to show the next page peeking up.
+  const nudged = useRef(false);
+  const nudgeTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => nudgeTimers.current.forEach(clearTimeout), []);
+  const onEnded = useCallback(() => {
+    if (getPrefs().feedSwiped || nudged.current || !height || activeIndex + 1 >= items.length) return;
+    nudged.current = true;
+    const base = activeIndex * height;
+    nudgeTimers.current.push(
+      setTimeout(() => list.current?.scrollToOffset({ offset: base + NUDGE_PX, animated: true }), 700),
+      setTimeout(() => list.current?.scrollToOffset({ offset: base, animated: true }), 1150),
+    );
+  }, [activeIndex, height, items.length]);
+  const nextOf = (index: number): NextPage => {
+    const n = items[index + 1];
+    if (!n) return null;
+    return n.kind === "end" ? { kind: "end" } : { kind: "video", title: n.ku.shortTitle };
+  };
+
   // FlatList needs the same function for its whole life
   const [onViewable] = useState(() => ({ viewableItems }: { viewableItems: { index?: number | null; isViewable: boolean; item: FeedItem }[] }) => {
     const target = pendingClip.current;
@@ -285,6 +307,9 @@ export function VideoFeed({ kus, startIndex, end, savedClips }: { kus: readonly 
           initialScrollIndex={Math.min(startIndex, items.length - 1)}
           getItemLayout={(_, index) => ({ length: height, offset: height * index, index })}
           onViewableItemsChanged={onViewable}
+          onScrollBeginDrag={() => {
+            if (!getPrefs().feedSwiped) setPrefs({ feedSwiped: true });
+          }}
           viewabilityConfig={{ itemVisiblePercentThreshold: 60 }}
           windowSize={3}
           initialNumToRender={1}
@@ -302,6 +327,8 @@ export function VideoFeed({ kus, startIndex, end, savedClips }: { kus: readonly 
                 onBlockSwipe={setBlocked}
                 command={index === activeIndex ? command : null}
                 onBusy={index === activeIndex ? setBusy : undefined}
+                next={nextOf(index)}
+                onEnded={index === activeIndex ? onEnded : undefined}
                 misconception={item.kind === "misconception" ? { ready: item.ready, completed: completedClips.has(item.ready.request.id), onComplete: () => completeClip(item.ready) } : undefined}
               />
             ) : (

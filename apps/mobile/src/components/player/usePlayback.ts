@@ -5,6 +5,9 @@ import { PlaybackMeter } from "@syllabyte/core/logic/playback";
 import type { Ku } from "@/data/types";
 
 const TICK_S = 0.25;
+/** After a seek, a time update this far from where it went is the old position still on its way in, for SETTLE_MS. */
+const SETTLE_S = 1;
+const SETTLE_MS = 1000;
 
 // expo-video is driven by assigning to the player; these keep that out of the component body.
 function configure(p: VideoPlayer) {
@@ -17,6 +20,11 @@ function setRate(p: VideoPlayer, rate: number) {
 function setPosition(p: VideoPlayer, t: number) {
   p.currentTime = t;
 }
+/** While a finger drags the scrubber: many quick, slightly loose seeks (expo-video's scrubbing mode). */
+function setScrubbingMode(p: VideoPlayer, on: boolean) {
+  p.scrubbingModeOptions = { scrubbingModeEnabled: on };
+  p.seekTolerance = on ? { toleranceBefore: 0.2, toleranceAfter: 0.2 } : { toleranceBefore: 0, toleranceAfter: 0 };
+}
 
 /**
  * One page's playback. With a rendered file (`ku.videoUri`) it drives expo-video; without one it runs a
@@ -28,6 +36,10 @@ export function usePlayback(ku: Ku, { active, hold, rate }: { active: boolean; h
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [prevActive, setPrevActive] = useState(active);
+  // a finger on the scrubber: playback holds while the picture follows the finger
+  const [scrubbing, setScrubbing] = useState(false);
+  const scrubbingNow = useRef(false);
+  const settle = useRef<{ t: number; until: number } | null>(null);
   const ended = time >= ku.durationS - 0.05;
 
   // reaching the end pauses; leaving the page and coming back starts it again
@@ -39,7 +51,7 @@ export function usePlayback(ku: Ku, { active, hold, rate }: { active: boolean; h
     }
   }
 
-  const running = active && playing && !hold && !ended;
+  const running = active && playing && !hold && !scrubbing && !ended;
   // read by the player's event listeners, which only count playback while this page is meant to be playing
   const runningNow = useRef(running);
   useEffect(() => {
@@ -51,7 +63,11 @@ export function usePlayback(ku: Ku, { active, hold, rate }: { active: boolean; h
   useEventListener(player, "timeUpdate", ({ currentTime }) => {
     if (hasVideo) {
       meter.sample(currentTime, performance.now(), runningNow.current && player.playing && player.status === "readyToPlay", rate);
-      setTime(currentTime);
+      // the scrubber shows the finger's position while it drags, and a seek's target until the player gets there
+      const s = settle.current;
+      if (s && Math.abs(currentTime - s.t) > SETTLE_S && performance.now() < s.until) return;
+      settle.current = null;
+      if (!scrubbingNow.current) setTime(currentTime);
     }
   });
   useEventListener(player, "playToEnd", () => {
@@ -104,15 +120,38 @@ export function usePlayback(ku: Ku, { active, hold, rate }: { active: boolean; h
     return () => clearInterval(id);
   }, [hasVideo, running, rate, ku.durationS, meter]);
 
+  /** Moves to `t`; with `resume` (the default) a paused video plays on from there. */
   const seek = useCallback(
-    (t: number) => {
+    (t: number, resume = true) => {
       meter.boundary();
       const clamped = Math.max(0, Math.min(ku.durationS, t));
       setTime(clamped);
-      if (hasVideo) setPosition(player, clamped);
-      if (clamped < ku.durationS) setPlaying(true);
+      if (hasVideo) {
+        settle.current = { t: clamped, until: performance.now() + SETTLE_MS };
+        setPosition(player, clamped);
+      }
+      if (resume && clamped < ku.durationS) setPlaying(true);
     },
     [hasVideo, ku.durationS, player, meter],
+  );
+
+  /** The finger went down on the scrubber (true) or came up (false). */
+  const scrub = useCallback(
+    (on: boolean) => {
+      meter.boundary();
+      scrubbingNow.current = on;
+      setScrubbing(on);
+      if (hasVideo) setScrubbingMode(player, on);
+    },
+    [hasVideo, player, meter],
+  );
+
+  /** While scrubbing: show the frame at `t`, without moving the playback position anything else reads. */
+  const preview = useCallback(
+    (t: number) => {
+      if (hasVideo) setPosition(player, Math.max(0, Math.min(ku.durationS, t)));
+    },
+    [hasVideo, ku.durationS, player],
   );
 
   const toggle = useCallback(() => {
@@ -125,5 +164,19 @@ export function usePlayback(ku: Ku, { active, hold, rate }: { active: boolean; h
   const measurement = useCallback(() => meter.snapshot(), [meter]);
   const restartMeasurement = useCallback(() => meter.restart(), [meter]);
 
-  return { measurement, restartMeasurement, player: hasVideo ? player : null, time, playing: playing && !ended, ended, seek, toggle, pause };
+  return {
+    measurement,
+    restartMeasurement,
+    player: hasVideo ? player : null,
+    time,
+    playing: playing && !ended,
+    /** the video is moving on screen right now */
+    running,
+    ended,
+    seek,
+    scrub,
+    preview,
+    toggle,
+    pause,
+  };
 }

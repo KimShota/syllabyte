@@ -228,12 +228,11 @@ def test_chunks_break_at_punctuation_and_length():
 def test_caption_colours_follow_the_colour_key():
     key = [TermColour(term="eigenvector", colour="YELLOW"), TermColour(term="column space", colour="BLUE")]
     colours = colour_words(["THE", "EIGENVECTORS,", "column", "space"], key)
-    assert colours[0] == (255, 255, 255) and colours[1] != colours[0] and colours[2] == colours[3] != colours[0]
+    assert colours[0] is None and colours[1] is not None and colours[2] == colours[3] is not None
     # Terms written longer than the lines say them still match by their leading words, but not by a short one.
     key = [TermColour(term="eigenvalue λ scaling", colour="ORANGE"), TermColour(term="zero vector / excluded case", colour="RED")]
     colours = colour_words(["the", "eigenvalue", "of", "zero", "vector", "is", "zero"], key)
-    white = (255, 255, 255)
-    assert colours[1] != white and colours[3] == colours[4] != white and colours[6] == white
+    assert colours[1] is not None and colours[3] == colours[4] is not None and colours[6] is None
 
 
 def _cast_dir(tmp_path: Path) -> Path:
@@ -264,6 +263,34 @@ def test_band_timeline_covers_the_narration(tmp_path):
     cast = load_cast(_cast_dir(tmp_path))
     image = draw_band(states[0], cast, *band_size("low"), cast_dir=tmp_path)
     assert image.size == (540, 288)
+
+
+def test_captions_are_coloured_by_speaker(tmp_path):
+    from animation_agent.dialogue_band import BandState, CaptionWord
+
+    cast = load_cast(_cast_dir(tmp_path))
+    explainer, peer = cast.caption_colour("explainer"), cast.caption_colour("peer")
+    assert explainer == (255, 255, 255) and peer != explainer
+    yellow = (247, 217, 111)
+
+    def colours(speaker):
+        state = BandState(0, 1, speaker, [CaptionWord("SO"), CaptionWord("EIGEN", yellow)])
+        return {px[:3] for px in draw_band(state, cast, *band_size("low"), cast_dir=tmp_path).getdata()}
+
+    # Plain words take the speaker's colour; a colour-key word keeps the diagram's colour for either speaker.
+    assert explainer in colours("explainer") and peer not in colours("explainer")
+    assert peer in colours("peer") and explainer not in colours("peer")
+    assert yellow in colours("explainer") and yellow in colours("peer")
+
+    data = json.loads((tmp_path / "cast.json").read_text())
+    data["peer"]["caption_colour"] = "#00FF88"
+    (tmp_path / "cast.json").write_text(json.dumps(data))
+    assert load_cast(tmp_path).caption_colour("peer") == (0, 255, 136)
+    for bad in ("green", "#FFFFFF"):  # not hex; the same as the explainer's
+        data["peer"]["caption_colour"] = bad
+        (tmp_path / "cast.json").write_text(json.dumps(data))
+        with pytest.raises(CastError):
+            load_cast(tmp_path)
 
 
 def test_cast_needs_two_sides(tmp_path):

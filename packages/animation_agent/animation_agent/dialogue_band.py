@@ -4,8 +4,10 @@ The bottom band of a dialogue video: the speaking character and burned-in captio
 Manim draws the top 70% of the 9:16 video (frame.py). This adds the bottom 30%:
   - only the character who is speaking, on their side (cast.json), cut in when they start a line;
   - the line as captions, 2-4 words at a time, timed to the spoken words (tts.py), on the other side. ALL CAPS,
-    heavy white text with a black outline. A word that names something in the script's colour key is drawn in
-    that colour, the same colour the diagram above gives it, so the caption points at the picture (signalling).
+    heavy text with a black outline, in the speaker's caption colour (cast.json: white for the explainer, pale
+    lavender for the peer), so who is talking shows in the words too. A word that names something in the script's
+    colour key is drawn in that colour instead, the same colour the diagram above gives it, so the caption points
+    at the picture (signalling).
 Captions show exactly the words spoken, so a viewer reading along never sees words they don't hear.
 
 Each caption state is drawn as one PNG with Pillow and the PNGs are played with ffmpeg's concat demuxer for their
@@ -34,7 +36,6 @@ FONT_PATH = Path(__file__).parent / "fonts" / "Montserrat-ExtraBold.ttf"
 FALLBACK_PATH = Path(__file__).parent / "fonts" / "DejaVuSans-Bold.ttf"
 MAX_CHUNK_WORDS = 3
 MAX_CHUNK_CHARS = 18
-WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 FPS = {"low": 24, "high": 30}
 
@@ -42,7 +43,7 @@ FPS = {"low": 24, "high": 30}
 @dataclass
 class CaptionWord:
     text: str
-    colour: tuple[int, int, int] = WHITE
+    colour: tuple[int, int, int] | None = None  # None: the speaker's caption colour
 
 
 @dataclass
@@ -86,9 +87,10 @@ def _term_phrases(term: str) -> list[list[str]]:
     return [p for p in phrases if len(p) > 1 or len(p[0]) >= MIN_HEAD_CHARS]
 
 
-def colour_words(words: list[str], colour_key: list) -> list[tuple[int, int, int]]:
-    """Each word's caption colour: its colour-key term's colour where the words name a term, else white."""
-    colours = [WHITE] * len(words)
+def colour_words(words: list[str], colour_key: list) -> list[tuple[int, int, int] | None]:
+    """Each word's caption colour: its colour-key term's colour where the words name a term, else None (drawn in
+    the speaker's caption colour)."""
+    colours: list[tuple[int, int, int] | None] = [None] * len(words)
     taken = [False] * len(words)
     stems = [_stem(w) for w in words]
     candidates = sorted(
@@ -274,6 +276,7 @@ def draw_band(state: BandState, cast: Cast, width: int, height: int, cast_dir: P
         line_h = round(size * 1.15)
         lines = _wrap(words, size, box_w) or [words]
     draw = ImageDraw.Draw(band)
+    speaker_colour = cast.caption_colour(state.speaker)
     stroke = max(2, round(size * 0.12))
     space = _font(size).getlength(" ")
     y = (height - line_h * len(lines)) / 2
@@ -282,7 +285,7 @@ def draw_band(state: BandState, cast: Cast, width: int, height: int, cast_dir: P
         line_w = sum(_length(w.text, size) for w in line) + sum(gaps)
         cx = left + (box_w - line_w) / 2
         for k, w in enumerate(line):
-            _draw_text(draw, (cx, y), w.text, size, w.colour, stroke)
+            _draw_text(draw, (cx, y), w.text, size, w.colour or speaker_colour, stroke)
             cx += _length(w.text, size) + (gaps[k] if k < len(gaps) else 0)
         y += line_h
     return band

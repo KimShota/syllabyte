@@ -64,9 +64,11 @@ export interface Prefs {
   notifyKuIds: string[];
   /** the student's profile photo: a file in the app's document folder (state/photo.ts), or null for the initials */
   photoUri: string | null;
+  /** has swiped the video feed by hand at least once, so it no longer nudges itself to show that it scrolls */
+  feedSwiped: boolean;
 }
 
-const DEFAULT_PREFS: Prefs = { setupDone: false, speed: 1, notifyKuIds: [], photoUri: null };
+const DEFAULT_PREFS: Prefs = { setupDone: false, speed: 1, notifyKuIds: [], photoUri: null, feedSwiped: false };
 let prefs: Prefs = DEFAULT_PREFS;
 const prefListeners = new Set<() => void>();
 

@@ -65,10 +65,14 @@ short swipeable format.
 - [ ] Harder in-video questions with a different example, shown at the moment the
       character asks; optional "work it out" question after the video. (P3, P4, P6)
 - [ ] Visual fixes (optional, see above). (P3, P5)
-- [ ] Colour subtitles by speaker. (P3)
+- [x] Colour subtitles by speaker. (P3) Branch pilot-fixes-2, 916dfb9c: explainer white, peer
+      pale lavender, colour-key words keep their diagram colour; `caption_colour` in cast.json.
 - [ ] Merge repetitive videos on the same topic. (P3)
-- [ ] Player: double-tap skips 10 s, smoother scrubber, hint that the feed
-      scrolls. (P5)
+- [x] Player: double-tap skips 10 s, smoother scrubber, hint that the feed
+      scrolls. (P5) Branch pilot-fixes-2: double tap left/right skips 10 s (more taps add up);
+      the bar glides between time updates and the video follows the finger while dragging;
+      a "Swipe up for the next video" card at the end of each video, and until the student
+      has swiped once, the feed lifts to show the next page.
 - [ ] Match feed scroll direction to the roadmap. (P5)
 
 ## Explore (not on this branch unless decided)
