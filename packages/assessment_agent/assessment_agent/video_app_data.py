@@ -216,7 +216,7 @@ def tailoring_for(ku_id: str, prereq: tuple[str, str] | None) -> dict[str, list[
 
 def video_record(
     *, ku: KnowledgeUnit, short_title: str, topic_id: str, lecture_n: int, level: int, manifest_ui: dict, g: VideoGen,
-    claims: list[Claim], prereq_short_titles: list[str], first_prereq: tuple[str, str] | None,
+    claims: list[Claim], prereq_short_titles: list[str], first_prereq: tuple[str, str] | None, terms: list[dict] | None = None,
 ) -> dict:
     """The app's Video for this KU at this level, as JSON without its urls (the server adds those): everything in
     core's `Video` but video_url, poster_url and vtt_url."""
@@ -231,6 +231,7 @@ def video_record(
         "transcript": [TranscriptRow(**r).model_dump(mode="json") for r in manifest_ui["transcript"]],
         "captions_burned_in": manifest_ui.get("captions_burned_in", False),
         "source_slides": manifest_ui["source_slides"], "prerequisite_titles": prereq_short_titles, "review_status": "unreviewed",
+        "terms": terms or [],  # assessment_agent/glossary.py: the terms a student can tap while it plays
     }
 
 

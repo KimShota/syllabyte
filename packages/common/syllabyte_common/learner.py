@@ -234,6 +234,15 @@ class TranscriptRow(BaseModel):
     speaker: str | None = None  # the character's name, in a dialogue video
 
 
+class VideoTerm(BaseModel):
+    """A technical term the video says, for the student to tap (assessment_agent/glossary.py)."""
+
+    term: str
+    definition: str
+    slide: int | None = None  # the slide that defines or uses it
+    spans: list[tuple[float, float]]  # [start, end] in seconds of each time it is said
+
+
 class VideoFixture(BaseModel):
     id: str  # == ku_id in Phase 0
     ku_id: str
@@ -260,5 +269,6 @@ class VideoFixture(BaseModel):
     transcript: list[TranscriptRow]
     captions_burned_in: bool = False  # dialogue videos draw their own captions
     source_slides: list[int]
+    terms: list[VideoTerm] = Field(default_factory=list)  # the terms a student can tap while it plays
     prerequisite_titles: list[str] = Field(default_factory=list)
     review_status: ReviewStatus = "unreviewed"

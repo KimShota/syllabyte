@@ -13,7 +13,7 @@ import { annNeedingVideos, multipart, student, type Server } from "./scenarios";
 const VIDEO_FIELDS = [
   "id", "ku_id", "title", "short_title", "topic_id", "lecture_n", "file_level", "duration_s", "video_url", "poster_url", "vtt_url", "segments",
   "checkpoint", "next_session_item_id", "prove_it_item_id", "sentence_frame", "claims", "tailoring", "transcript", "captions_burned_in",
-  "source_slides", "prerequisite_titles", "review_status",
+  "source_slides", "prerequisite_titles", "review_status", "terms",
 ];
 
 const claim = async (s: Server, kinds: string[] = ["video"]) =>

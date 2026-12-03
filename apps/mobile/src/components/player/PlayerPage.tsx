@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Pressable, StyleSheet, View } from "react-native";
+import { Animated, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { router } from "expo-router";
 import { setStatusBarHidden } from "expo-status-bar";
 import { VideoView } from "expo-video";
@@ -12,10 +12,13 @@ import { QuickCheck } from "./QuickCheck";
 import { MisconceptionCheck } from "./MisconceptionCheck";
 import type { ReadyClip } from "./misconceptionFeed";
 import { SceneView } from "./SceneView";
+import { TERM_ROW_H, TermCard, TermChips } from "./TermChips";
 import { useAutoHide } from "./useAutoHide";
 import { usePlayback } from "./usePlayback";
 import { api } from "@syllabyte/core/api/client";
 import { track } from "@syllabyte/core/events";
+import { termsAt } from "@syllabyte/core/logic/terms";
+import type { VideoTerm } from "@syllabyte/core/types";
 import { formatTime } from "@/data/selectors";
 import type { Ku } from "@/data/types";
 import { SPEEDS, speedLabel, useQuery, type Speed } from "@/state/app";
@@ -64,7 +67,9 @@ export function PlayerPage({
   const [check, setCheck] = useState<"waiting" | "open" | "closed">("waiting");
   const [answered, setAnswered] = useState(false);
   const checkOpen = check === "open";
-  const pb = usePlayback(ku, { active, hold: checkOpen, rate: speed });
+  // a term's definition holds the video while it is read, and closing it lets the video go on as it was
+  const [termOpen, setTermOpen] = useState<VideoTerm | null>(null);
+  const pb = usePlayback(ku, { active, hold: checkOpen || !!termOpen, rate: speed });
   const cp = variant?.video.checkpoint;
   const checkDue = !!variant && !variant.checkpoint_answered && !!cp;
   if (active && check === "waiting" && checkDue && pb.time >= cp!.t) setCheck("open");
@@ -124,6 +129,7 @@ export function PlayerPage({
     setPrevActive(active);
     if (!active) {
       setSpeedOpen(false);
+      setTermOpen(null);
       if (checkOpen && answered) setCheck("closed");
     }
   }
@@ -152,6 +158,21 @@ export function PlayerPage({
     if (active) setStatusBarHidden(!shown, "fade");
   }, [active, shown]);
   const hideable = { opacity: chrome };
+
+  // the terms just said, as chips just above the burned-in captions: the video is 9:16, fitted inside the page, and its
+  // bottom 30% is the band with the speaker and captions (animation_agent/dialogue_band.py)
+  const { width } = useWindowDimensions();
+  const videoH = Math.min(height, (width * 16) / 9);
+  const bandTop = (height - videoH) / 2 + videoH * 0.7;
+  const termRowTop = variant?.video.captions_burned_in ? bandTop - TERM_ROW_H - 6 : height - insets.bottom - 150;
+  const chips = active && !checkOpen && !termOpen ? termsAt(variant?.video.terms, pb.time, pb.playing) : [];
+  const openTerm = useCallback(
+    (t: VideoTerm) => {
+      track("term_opened", { type: "term", id: t.term }, { video: videoId, t: Math.round(pb.time * 10) / 10, playing: pb.playing });
+      setTermOpen(t);
+    },
+    [videoId, pb.time, pb.playing],
+  );
   const touchable = shown ? "box-none" : "none";
 
   return (
@@ -184,6 +205,8 @@ export function PlayerPage({
           <Icon name={pb.ended ? "replay" : pb.playing ? "pause" : "play-arrow"} size={36} color="#fff" />
         </Animated.View>
       </Pressable>
+
+      <TermChips terms={chips} onOpen={openTerm} style={{ top: termRowTop }} />
 
       {playbackSave.failed && !checkOpen ? (
         <Pressable accessibilityRole="button" onPress={() => { void playbackSave.flush(); }} style={{ position: "absolute", top: insets.top + 72, left: 16, right: 16, padding: 12, backgroundColor: "#18181b" }}>
@@ -282,6 +305,7 @@ export function PlayerPage({
         </View>
       )}
 
+      {termOpen ? <TermCard term={termOpen} bottom={insets.bottom + 24} playing={pb.playing} onClose={() => setTermOpen(null)} /> : null}
     </View>
   );
 }

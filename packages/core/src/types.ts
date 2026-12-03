@@ -205,6 +205,17 @@ export interface TranscriptRow {
   speaker?: string | null;
 }
 
+/** A technical term the video says, which the student can tap for its definition (assessment_agent/glossary.py). */
+export interface VideoTerm {
+  term: string;
+  /** at most about 30 plain words */
+  definition: string;
+  /** the slide that defines or uses it */
+  slide: number | null;
+  /** [start, end] in seconds of each time the video says it */
+  spans: [number, number][];
+}
+
 export interface Video {
   id: string;
   ku_id: string;
@@ -230,6 +241,8 @@ export interface Video {
   source_slides: number[];
   prerequisite_titles: string[];
   review_status: ReviewStatus;
+  /** the terms a student can tap while it plays; absent on videos made before terms were added */
+  terms?: VideoTerm[];
 }
 
 export interface Fixtures {
@@ -497,7 +510,7 @@ export type EventVerb =
   | "hint_used" | "rewatch_part" | "receipt_opened" | "full_version_requested" | "about_opened"
   | "claim_slide_viewed" | "claim_verdict" | "error_reported" | "difficulty_rated" | "jol_answered"
   | "self_explanation_saved" | "next_session_answered" | "course_video_added" | "data_downloaded" | "model_reset"
-  | "study_shown" | "study_started" | "study_submitted" | "study_snoozed";
+  | "study_shown" | "study_started" | "study_submitted" | "study_snoozed" | "term_opened";
 
 export interface AppEvent {
   id: string;

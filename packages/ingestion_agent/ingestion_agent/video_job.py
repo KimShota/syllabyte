@@ -26,6 +26,7 @@ from assessment_agent.video_app_data import (
     video_items,
     video_record,
 )
+from assessment_agent.glossary import place_terms, spoken_words, write_glossary
 from curriculum_alignment_agent.deck_kus import UploadKU
 from syllabyte_common.llm import CACHE_READ_SHARE, DEFAULT_MODEL, PRICE_PER_MTOK
 from syllabyte_common.models import CourseCorpus, RunManifest, SlideDeck, SlideRef, with_correction
@@ -44,6 +45,19 @@ def pipeline_make_video() -> Callable[..., Path | None]:
     from generate_shorts import make_ku_video  # noqa: PLC0415
 
     return make_ku_video
+
+
+def video_terms(glossary: Callable[[], list], ku_dir: Path, slides: set[int], *, log: Log = print) -> list[dict]:
+    """The terms to tap, placed at the moments they are said. A glossary that fails leaves the video without terms
+    rather than without a video: they help, but the video teaches without them."""
+    try:
+        entries = glossary()
+        terms = place_terms(entries, spoken_words(ku_dir), slides=slides, log=log)
+    except Exception as e:  # noqa: BLE001
+        log(f"video {Path(ku_dir).name}: no terms to tap ({type(e).__name__}: {e})")
+        return []
+    log(f"video {Path(ku_dir).name}: {len(terms)} terms to tap: {', '.join(t['term'] for t in terms)}")
+    return terms
 
 
 def run_video_job(
@@ -83,8 +97,21 @@ def run_video_job(
             model=model, critic_model=critic_model, manifest=manifest, log=log, level=level,
         )
 
-    pool = ThreadPoolExecutor(max_workers=1)
+    def write_terms(script_path: Path) -> list:
+        """The glossary of the terms the lines say (assessment_agent/glossary.py). It needs only the script, so it is
+        written beside the voices and the render; placing the terms waits for the voices' word timings."""
+        script = json.loads(Path(script_path).read_text())
+        slides = [by_n[n] for n in source_slide_numbers(script) if n in by_n]
+        return write_glossary(ku, script, slides_material(slides)[0], model=model, manifest=manifest)
+
+    pool = ThreadPoolExecutor(max_workers=2)
     early: list[Future] = []
+    early_terms: list[Future] = []
+
+    def on_script(path: Path) -> None:
+        early.append(pool.submit(write_gen, path))
+        early_terms.append(pool.submit(write_terms, path))
+
     log(f"video {ku.id} at level {level}: making it")
     try:
         # skip_critic: the storyboard's critique changes nothing in the video (it is only recorded), and here its record
@@ -92,7 +119,7 @@ def run_video_job(
         # The benchmarks (scripts/visual_benchmark.py) judge videos with their own judge.
         final = make_video(
             ku, corpus, ku_dir, manifest=manifest, level=level, prereq_titles=[p["title"] for p in prereqs], style="dialogue",
-            visuals="templates", skip_critic=True, on_script=lambda path: early.append(pool.submit(write_gen, path)),
+            visuals="templates", skip_critic=True, on_script=on_script,
             **({"focus": focus} if focus else {}),
         )
         if final is None:
@@ -101,6 +128,8 @@ def run_video_job(
         script = json.loads((ku_dir / "script.json").read_text())
         # a pipeline that did not call on_script (or reused nothing) writes them now, as before
         gen, flags = early[0].result() if early else write_gen(ku_dir / "script.json")
+        terms = video_terms(lambda: early_terms[0].result() if early_terms else write_terms(ku_dir / "script.json"),
+                            ku_dir, {s.slide_number for s in deck.slides}, log=log)
     finally:
         pool.shutdown(wait=True)
 
@@ -111,7 +140,7 @@ def run_video_job(
     record = video_record(
         ku=ku, short_title=payload["short_title"], topic_id=payload["topic_id"], lecture_n=int(payload["lecture_n"]), level=level,
         manifest_ui=manifest_ui, g=gen, claims=video_claims(gen, script), prereq_short_titles=[p["short_title"] for p in prereqs],
-        first_prereq=first,
+        first_prereq=first, terms=terms,
     )
     for name, relative in FILES.items():
         upload(name, ku_dir / relative)

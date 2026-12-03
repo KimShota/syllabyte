@@ -11,6 +11,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from assessment_agent.glossary import GlossaryEntry
 from assessment_agent.video_app_data import ClaimGen, VideoGen
 from ingestion_agent import video_job
 from ingestion_agent.worker import Worker
@@ -23,7 +24,7 @@ pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg i
 VIDEO_KEYS = {
     "id", "ku_id", "title", "short_title", "topic_id", "lecture_n", "file_level", "duration_s", "segments", "checkpoint",
     "next_session_item_id", "prove_it_item_id", "sentence_frame", "claims", "tailoring", "transcript", "captions_burned_in",
-    "source_slides", "prerequisite_titles", "review_status",
+    "source_slides", "prerequisite_titles", "review_status", "terms",
 }
 GOLDEN = Path(__file__).parent.parent / "apps" / "server" / "tests" / "fixtures" / "video-result.json"
 
@@ -55,7 +56,10 @@ def fake_pipeline(calls: list):
         (ku_dir / "script.json").write_text(json.dumps({"ku_id": ku.id, "title": ku.title, "segments": segments, "style": "dialogue", "visuals": "templates"}))
         if kw.get("on_script"):
             kw["on_script"](ku_dir / "script.json")  # as make_ku_video does once the script exists
-        audio = [{"segment_index": i, "srt_start": 10.0 * i, "srt_end": 10.0 * (i + 1), "beat_durations": [5.0, 5.0]} for i in range(len(PHASES))]
+        # each line's two words, timed as the voices time them (from its beat's start)
+        audio = [{"segment_index": i, "srt_start": 10.0 * i, "srt_end": 10.0 * (i + 1), "beat_durations": [5.0, 5.0],
+                  "beat_words": [[{"word": "Line", "start": 0.5, "end": 1.0}, {"word": f"{i}{b}.", "start": 1.0, "end": 1.5}] for b in "ab"]}
+                 for i in range(len(PHASES))]
         (ku_dir / "audio" / "segment_audio.json").write_text(json.dumps({"items": audio}))
         (ku_dir / "audio" / "captions.srt").write_text("1\n00:00:00,000 --> 00:00:04,000\nLine 0a.\n")
         return ku_dir / "final.mp4"
@@ -76,9 +80,14 @@ def fake_gen(claim_segments=(2, 3, 4)):
     return lambda *a, **kw: (gen, [{"id": "cp-ku-bst-insert", "issue": "hint is close to the answer"}])
 
 
+GLOSSARY = [GlossaryEntry(term="line two", said_as=["Line 2a"], definition="The third segment's first line.", slide=2),
+            GlossaryEntry(term="unsaid", said_as=["never spoken"], definition="Not in the lines.", slide=None)]
+
+
 @pytest.fixture
 def job(monkeypatch, tmp_path):
     monkeypatch.setattr(video_job, "generate_video_gen", fake_gen())
+    monkeypatch.setattr(video_job, "write_glossary", lambda *a, **kw: GLOSSARY)
     monkeypatch.setattr("animation_agent.ui_manifest.ffprobe_duration", lambda path: 60.0)  # pinned: ffprobe's rounding differs by version
 
     def run(payload=PAYLOAD, **kw):
@@ -117,6 +126,22 @@ def test_the_video_has_everything_the_phone_needs_but_urls(job):
     assert v["prerequisite_titles"] == ["BSTs"] and v["captions_burned_in"] is True and v["source_slides"] == [1, 2]
     assert {r["speaker"] for r in v["transcript"]} == {"Peter", "Stewie"} and len(v["transcript"]) == 10
     assert v["sentence_frame"]["template"].count("___") == 2
+
+
+def test_the_video_offers_the_terms_its_lines_say_at_the_moments_they_are_said(job):
+    result, _, _ = job()
+    # "Line 2a." is segment 2's first line: 20 s in, its words at 0.5-1.5 s; "unsaid" is never said, so not offered
+    assert result["video"]["terms"] == [{"term": "line two", "definition": "The third segment's first line.", "slide": 2,
+                                         "spans": [[20.5, 21.5]]}]
+
+
+def test_a_glossary_that_fails_leaves_the_video_without_terms_not_without_a_video(job, monkeypatch):
+    def broken(*a, **kw):
+        raise RuntimeError("the model is down")
+
+    monkeypatch.setattr(video_job, "write_glossary", broken)
+    result, sent, _ = job()
+    assert result["video"]["terms"] == [] and "video.mp4" in sent
 
 
 def test_it_returns_the_three_items_the_video_asks_with_their_keys_spread(job):

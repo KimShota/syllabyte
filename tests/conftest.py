@@ -23,3 +23,14 @@ def _one_call_storyboards_in_tests(monkeypatch):
     """The storyboard tests fake the one-call stages (storyboard_l2, storyboard_fix, storyboard_lines), so they
     run with one call; tests of plan, then write (the default) set SYLLABYTE_STORYBOARD themselves."""
     monkeypatch.setenv("SYLLABYTE_STORYBOARD", "one_call")
+
+
+@pytest.fixture(autouse=True)
+def _no_glossary_calls(monkeypatch):
+    """The video job writes a glossary with an LLM call; tests that want terms fake write_glossary or its call."""
+    from assessment_agent import glossary
+
+    def refuse(**kw):
+        raise AssertionError("a test tried to write a glossary with the API; fake glossary.structured instead")
+
+    monkeypatch.setattr(glossary, "structured", refuse)
