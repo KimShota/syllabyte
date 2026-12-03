@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Pressable, StyleSheet, View } from "react-native";
+import { Animated, Easing, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { router } from "expo-router";
 import { setStatusBarHidden } from "expo-status-bar";
 import { VideoView } from "expo-video";
@@ -12,6 +12,7 @@ import { QuickCheck } from "./QuickCheck";
 import { MisconceptionCheck } from "./MisconceptionCheck";
 import type { ReadyClip } from "./misconceptionFeed";
 import { SceneView } from "./SceneView";
+import { DOUBLE_TAP_MS, SKIP_S, sideOf, tap, type Side, type TapState } from "./doubleTap";
 import { useAutoHide } from "./useAutoHide";
 import { usePlayback } from "./usePlayback";
 import { api } from "@syllabyte/core/api/client";
@@ -27,6 +28,9 @@ import { useLearningPlayback } from "./useLearningPlayback";
 /** Something the feed asks the page on screen to do (an automatic prompt's action); `id` makes each one new. */
 export type PlayerCommand = { id: number; videoId: string; kind: "seek"; t: number } | { id: number; videoId: string; kind: "pause" };
 
+/** What a swipe up leads to from this page: another video, the feed's end page, or nothing. */
+export type NextPage = { kind: "video"; title: string } | { kind: "end" } | null;
+
 export function PlayerPage({
   ku,
   learning,
@@ -39,6 +43,8 @@ export function PlayerPage({
   command,
   onBusy,
   misconception,
+  next = null,
+  onEnded,
 }: {
   ku: Ku;
   learning: LearningContext;
@@ -55,8 +61,13 @@ export function PlayerPage({
   onSpeed: (s: Speed) => void;
   /** the quick check is waiting for an answer: the feed must not swipe away */
   onBlockSwipe: (blocked: boolean) => void;
+  /** the page below this one, named in the "swipe up" hint when the video ends */
+  next?: NextPage;
+  /** for the page on screen only: its video reached the end with nothing left to answer */
+  onEnded?: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const { width: pageWidth } = useWindowDimensions();
   const [speedOpen, setSpeedOpen] = useState(false);
   const videoId = ku.videoId;
   const variant = useQuery(async () => (videoId && !misconception ? api.getVariant(videoId) : null), [videoId, !!misconception]);
@@ -142,6 +153,11 @@ export function PlayerPage({
 
   // while it plays untouched, the controls fade away
   const [scrubbing, setScrubbing] = useState(false);
+  const { scrub } = pb;
+  const onScrubbing = useCallback((on: boolean) => {
+    setScrubbing(on);
+    scrub(on);
+  }, [scrub]);
   const controls = useAutoHide({ active, pinned: !pb.playing || speedOpen || scrubbing || checkOpen });
   const shown = controls.shown;
   const chrome = useState(() => new Animated.Value(1))[0];
@@ -153,6 +169,65 @@ export function PlayerPage({
   }, [active, shown]);
   const hideable = { opacity: chrome };
   const touchable = shown ? "box-none" : "none";
+
+  const logSeek = useCallback((from: number, to: number, via: "double_tap" | "scrubber") => {
+    const r = (t: number) => Math.round(t * 10) / 10;
+    track("video_seek", { type: "video", id: videoId ?? ku.id }, { from: r(from), to: r(to), via });
+  }, [videoId, ku.id]);
+  const scrubTo = useCallback((t: number) => {
+    logSeek(pb.time, t, "scrubber");
+    seek(t);
+  }, [logSeek, pb.time, seek]);
+
+  // A tap on the video plays, pauses or brings the controls back; a double tap skips 10 s (doubleTap.ts). A tap that
+  // would play or pause waits DOUBLE_TAP_MS to see whether it is the first of two.
+  const lastTap = useRef<TapState>(null);
+  const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [skip, setSkip] = useState<{ side: Side; seconds: number; id: number } | null>(null);
+  const { toggle } = pb;
+  const toggleNow = useRef(toggle);
+  useEffect(() => {
+    toggleNow.current = toggle;
+  }, [toggle]);
+  const cancelTap = useCallback(() => {
+    if (tapTimer.current) clearTimeout(tapTimer.current);
+    tapTimer.current = null;
+  }, []);
+  useEffect(() => {
+    if (!active) cancelTap();
+    return cancelTap;
+  }, [active, cancelTap]);
+  function onVideoTap(x: number) {
+    cancelTap();
+    if (speedOpen) {
+      setSpeedOpen(false);
+      return;
+    }
+    const side = sideOf(x, pageWidth);
+    const before = lastTap.current;
+    const { state, action } = tap(before, Date.now(), side);
+    lastTap.current = state;
+    if (action === "skip") {
+      // playing or paused stays as it was; from the end, a skip back plays again
+      const to = Math.max(0, Math.min(ku.durationS, pb.time + (side === "forward" ? SKIP_S : -SKIP_S)));
+      seek(to, pb.ended);
+      logSeek(pb.time, to, "double_tap");
+      const more = !!before?.skipped && before.side === side && !!skip && skip.side === side;
+      setSkip({ side, seconds: more ? skip!.seconds + SKIP_S : SKIP_S, id: Date.now() });
+      return;
+    }
+    if (!shown) controls.reveal();
+    else tapTimer.current = setTimeout(() => {
+      tapTimer.current = null;
+      toggleNow.current();
+    }, DOUBLE_TAP_MS);
+  }
+
+  // At the end of a video, a card says what a swipe up leads to; the feed may nudge itself to show it (VideoFeed).
+  const finished = active && pb.ended && !checkOpen && !misconception;
+  useEffect(() => {
+    if (finished) onEnded?.();
+  }, [finished, onEnded]);
 
   return (
     <View
@@ -168,11 +243,16 @@ export function PlayerPage({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={!shown ? "Show controls" : pb.playing ? "Pause" : pb.ended ? "Replay" : "Play"}
-        onPress={() => {
-          if (speedOpen) setSpeedOpen(false);
-          else if (!shown) controls.reveal();
-          else pb.toggle();
+        accessibilityActions={[{ name: "activate" }, { name: "increment", label: "Skip forward 10 seconds" }, { name: "decrement", label: "Skip back 10 seconds" }]}
+        onAccessibilityAction={(e) => {
+          // a screen reader's double tap is one activation: no waiting for a second tap
+          if (e.nativeEvent.actionName === "activate") {
+            if (!shown) controls.reveal();
+            else pb.toggle();
+          } else seek(pb.time + (e.nativeEvent.actionName === "increment" ? SKIP_S : -SKIP_S), pb.ended);
         }}
+        // pageX, not locationX: locationX is measured from whichever child view was touched (the video, a scene card)
+        onPress={(e) => onVideoTap(e.nativeEvent.pageX)}
         style={[StyleSheet.absoluteFill, styles.surface]}
       >
         {pb.player ? (
@@ -184,6 +264,9 @@ export function PlayerPage({
           <Icon name={pb.ended ? "replay" : pb.playing ? "pause" : "play-arrow"} size={36} color="#fff" />
         </Animated.View>
       </Pressable>
+
+      <SkipFlash skip={skip} />
+      {finished && next ? <SwipeUpHint next={next} top={height / 2 + 48} /> : null}
 
       {playbackSave.failed && !checkOpen ? (
         <Pressable accessibilityRole="button" onPress={() => { void playbackSave.flush(); }} style={{ position: "absolute", top: insets.top + 72, left: 16, right: 16, padding: 12, backgroundColor: "#18181b" }}>
@@ -277,7 +360,16 @@ export function PlayerPage({
                 {ku.shortTitle}
               </T>
             </View>
-            <Scrubber time={pb.time} duration={ku.durationS} mark={checkDue && check === "waiting" ? cp!.t : null} onSeek={pb.seek} onScrubbing={setScrubbing} />
+            <Scrubber
+              time={pb.time}
+              duration={ku.durationS}
+              moving={pb.running}
+              rate={speed}
+              mark={checkDue && check === "waiting" ? cp!.t : null}
+              onSeek={scrubTo}
+              onPreview={pb.preview}
+              onScrubbing={onScrubbing}
+            />
           </Animated.View>
         </View>
       )}
@@ -315,24 +407,96 @@ function RailItem({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** The finger's position is shown on the video at most this often while it drags. */
+const PREVIEW_MS = 80;
+/** How far the bar may drift from the reported time before it is put back. */
+const DRIFT_S = 0.4;
+const BUBBLE_W = 56;
+
+/**
+ * The position bar. Playback reports its time only four times a second, so while the video plays the bar glides on by
+ * itself at the playback rate and is corrected only when it drifts; while a finger drags it, the video shows the frame
+ * under the finger and the time rides above it.
+ */
 function Scrubber({
   time,
   duration,
+  moving,
+  rate,
   mark,
   onSeek,
+  onPreview,
   onScrubbing,
 }: {
   time: number;
   duration: number;
+  /** the video is playing on screen, so the bar should move */
+  moving: boolean;
+  rate: number;
   /** where the quick check waits, if it hasn't been answered */
   mark: number | null;
   onSeek: (t: number) => void;
+  onPreview: (t: number) => void;
   onScrubbing: (on: boolean) => void;
 }) {
-  const [width, setWidth] = useState(1);
+  const [width, setWidth] = useState(0);
   const [drag, setDrag] = useState<number | null>(null);
-  const shown = drag ?? (duration ? time / duration : 0);
-  const fraction = (x: number) => Math.min(1, Math.max(0, x / width));
+  const dragAt = useRef<number | null>(null);
+  const progress = useState(() => new Animated.Value(0))[0];
+  const origin = useRef(0);
+  const lastPreview = useRef(0);
+  const anchor = useRef<{ t: number; at: number; rate: number } | null>(null);
+  const dragging = drag !== null;
+
+  useEffect(() => {
+    if (dragging || !duration) return;
+    if (!moving) {
+      progress.stopAnimation();
+      anchor.current = null;
+      progress.setValue(Math.min(1, time / duration));
+      return;
+    }
+    const now = performance.now();
+    const a = anchor.current;
+    if (a && a.rate === rate && Math.abs(a.t + ((now - a.at) / 1000) * rate - time) < DRIFT_S) return;
+    anchor.current = { t: time, at: now, rate };
+    progress.setValue(Math.min(1, time / duration));
+    Animated.timing(progress, {
+      toValue: 1,
+      duration: Math.max(0, ((duration - time) / rate) * 1000),
+      easing: Easing.linear,
+      useNativeDriver: true,
+    }).start();
+  }, [time, moving, rate, duration, dragging, progress]);
+
+  const fraction = (pageX: number) => (width ? Math.min(1, Math.max(0, (pageX - origin.current) / width)) : 0);
+  function follow(f: number, force: boolean) {
+    dragAt.current = f;
+    progress.setValue(f);
+    setDrag(f);
+    const now = Date.now();
+    if (force || now - lastPreview.current >= PREVIEW_MS) {
+      lastPreview.current = now;
+      onPreview(f * duration);
+    }
+  }
+  function finish() {
+    const f = dragAt.current;
+    dragAt.current = null;
+    anchor.current = null;
+    if (f !== null) onSeek(f * duration);
+    setDrag(null);
+    onScrubbing(false);
+  }
+
+  const knobX = progress.interpolate({ inputRange: [0, 1], outputRange: [0, width] });
+  const fillX = progress.interpolate({ inputRange: [0, 1], outputRange: [-width, 0] });
+  const edge = width > BUBBLE_W ? BUBBLE_W / 2 / width : 0.5;
+  const bubbleX = progress.interpolate({
+    inputRange: [0, edge, 1 - edge, 1],
+    outputRange: [0, 0, Math.max(0, width - BUBBLE_W), Math.max(0, width - BUBBLE_W)],
+  });
+  const shownTime = drag !== null ? drag * duration : time;
 
   return (
     <View style={{ gap: 4, paddingBottom: 4 }}>
@@ -340,19 +504,15 @@ function Scrubber({
         onStartShouldSetResponder={() => true}
         onResponderTerminationRequest={() => false}
         onResponderGrant={(e) => {
+          // pageX against where the bar starts on screen: locationX is relative to whatever view is under the finger
+          origin.current = e.nativeEvent.pageX - e.nativeEvent.locationX;
+          progress.stopAnimation();
           onScrubbing(true);
-          setDrag(fraction(e.nativeEvent.locationX));
+          follow(fraction(e.nativeEvent.pageX), true);
         }}
-        onResponderMove={(e) => setDrag(fraction(e.nativeEvent.locationX))}
-        onResponderRelease={() => {
-          if (drag !== null) onSeek(drag * duration);
-          setDrag(null);
-          onScrubbing(false);
-        }}
-        onResponderTerminate={() => {
-          setDrag(null);
-          onScrubbing(false);
-        }}
+        onResponderMove={(e) => follow(fraction(e.nativeEvent.pageX), false)}
+        onResponderRelease={finish}
+        onResponderTerminate={finish}
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
         style={styles.scrubHit}
         accessible
@@ -360,22 +520,86 @@ function Scrubber({
         accessibilityLabel="Video position"
         accessibilityValue={{ text: `${formatTime(time)} of ${formatTime(duration)}` }}
         accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
-        onAccessibilityAction={(e) => onSeek(time + (e.nativeEvent.actionName === "increment" ? 10 : -10))}
+        onAccessibilityAction={(e) => onSeek(time + (e.nativeEvent.actionName === "increment" ? SKIP_S : -SKIP_S))}
       >
-        <View style={styles.scrubTrack} pointerEvents="none">
-          <View style={[styles.scrubFill, { width: `${shown * 100}%` }]} />
+        {dragging ? (
+          <Animated.View style={[styles.bubble, { transform: [{ translateX: bubbleX }] }]} pointerEvents="none">
+            <T variant="codeSm" color="#fff" style={{ fontSize: 12, fontFamily: fonts.monoSemibold }}>
+              {formatTime(shownTime)}
+            </T>
+          </Animated.View>
+        ) : null}
+        <View style={[styles.scrubTrack, dragging && styles.scrubTrackActive]} pointerEvents="none">
+          <View style={[StyleSheet.absoluteFill, { overflow: "hidden", borderRadius: dragging ? 5 : 3 }]}>
+            <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.primary, transform: [{ translateX: fillX }] }]} />
+          </View>
           {mark !== null && duration ? <View style={[styles.mark, { left: `${(mark / duration) * 100}%` }]} /> : null}
-          <View style={[styles.knob, { left: `${shown * 100}%` }, drag !== null && { transform: [{ scale: 1.25 }] }]} />
+          <Animated.View style={[styles.knob, dragging && styles.knobActive, { transform: [{ translateX: knobX }] }]} />
         </View>
       </View>
       <View style={styles.times}>
         <T variant="codeSm" color="#cbd5e1" style={{ fontSize: 11 }}>
-          {formatTime(drag !== null ? drag * duration : time)}
+          {formatTime(shownTime)}
         </T>
         <T variant="codeSm" color="#94a3b8" style={{ fontSize: 11 }}>
           {formatTime(duration)}
         </T>
       </View>
+    </View>
+  );
+}
+
+/** The "« 10 s" / "10 s »" flash on the side a double tap skipped to; repeated taps add up. */
+function SkipFlash({ skip }: { skip: { side: Side; seconds: number; id: number } | null }) {
+  const opacity = useState(() => new Animated.Value(0))[0];
+  useEffect(() => {
+    if (!skip) return;
+    opacity.stopAnimation();
+    opacity.setValue(1);
+    Animated.sequence([Animated.delay(450), Animated.timing(opacity, { toValue: 0, duration: 250, useNativeDriver: true })]).start();
+  }, [skip, opacity]);
+  if (!skip) return null;
+  const forward = skip.side === "forward";
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.skipHalf, forward ? { right: 0, borderTopLeftRadius: 999, borderBottomLeftRadius: 999 } : { left: 0, borderTopRightRadius: 999, borderBottomRightRadius: 999 }, { opacity }]}
+    >
+      <Icon name={forward ? "fast-forward" : "fast-rewind"} size={30} color="#fff" />
+      <T variant="codeSm" color="#fff" style={{ fontSize: 13, fontFamily: fonts.monoSemibold }}>
+        {forward ? "+" : "−"}{skip.seconds} s
+      </T>
+    </Animated.View>
+  );
+}
+
+/** At the end of a video: the feed goes on below, with a gently bouncing arrow. */
+function SwipeUpHint({ next, top }: { next: Exclude<NextPage, null>; top: number }) {
+  const bounce = useState(() => new Animated.Value(0))[0];
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(bounce, { toValue: -8, duration: 420, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.timing(bounce, { toValue: 0, duration: 420, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+        Animated.delay(500),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [bounce]);
+  return (
+    <View style={[styles.swipeHint, { top }]} pointerEvents="none" accessibilityLiveRegion="polite">
+      <Animated.View style={{ transform: [{ translateY: bounce }] }}>
+        <Icon name="keyboard-arrow-up" size={30} color="#fff" />
+      </Animated.View>
+      <T variant="codeSm" color="#fff" style={{ fontSize: 13, fontFamily: fonts.monoSemibold }}>
+        {next.kind === "video" ? "Swipe up for the next video" : "Swipe up to finish"}
+      </T>
+      {next.kind === "video" ? (
+        <T variant="codeSm" color="#cbd5e1" style={{ fontSize: 12, textAlign: "center" }} numberOfLines={2}>
+          {next.title}
+        </T>
+      ) : null}
     </View>
   );
 }
@@ -435,10 +659,45 @@ const styles = StyleSheet.create({
   speedOpt: { paddingHorizontal: 8, paddingVertical: 6, borderRadius: radius.md },
   footer: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 64 },
   meta: { marginRight: 56, marginBottom: 12, gap: 4 },
-  scrubHit: { height: 28, justifyContent: "center" },
+  scrubHit: { height: 36, justifyContent: "center" },
   scrubTrack: { height: 6, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.2)" },
-  scrubFill: { height: 6, borderRadius: 3, backgroundColor: colors.primary },
-  knob: { position: "absolute", top: -4, width: 14, height: 14, marginLeft: -7, borderRadius: 7, backgroundColor: "#fff", ...shadow.card },
+  scrubTrackActive: { height: 10, borderRadius: 5 },
+  knob: { position: "absolute", left: 0, top: -4, width: 14, height: 14, marginLeft: -7, borderRadius: 7, backgroundColor: "#fff", ...shadow.card },
+  knobActive: { top: -5, width: 20, height: 20, marginLeft: -10, borderRadius: 10 },
+  bubble: {
+    position: "absolute",
+    left: 0,
+    bottom: 30,
+    width: BUBBLE_W,
+    paddingVertical: 4,
+    borderRadius: radius.md,
+    backgroundColor: "rgba(0,0,0,0.8)",
+    alignItems: "center",
+  },
+  skipHalf: {
+    position: "absolute",
+    top: "30%",
+    bottom: "30%",
+    width: "38%",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  swipeHint: {
+    position: "absolute",
+    alignSelf: "center",
+    maxWidth: 300,
+    paddingHorizontal: 18,
+    paddingTop: 6,
+    paddingBottom: 12,
+    borderRadius: radius.xl,
+    backgroundColor: "rgba(0,0,0,0.6)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.15)",
+    alignItems: "center",
+    gap: 4,
+  },
   times: { flexDirection: "row", justifyContent: "space-between" },
   mark: { position: "absolute", top: -3, width: 3, height: 12, marginLeft: -1.5, borderRadius: 1.5, backgroundColor: colors.secondaryContainer },
 });
