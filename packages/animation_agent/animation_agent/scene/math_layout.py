@@ -371,7 +371,14 @@ def _data_extent(views: list[dict]) -> tuple[list[float], list[float]]:
 
 
 def _bar_names(views: list[dict]) -> list[tuple[float, str]]:
-    """(x, name) for each named bar any snapshot draws."""
+    """(x, name) for each named bar any snapshot draws, when the axes are a chart of categories: every bar (and box)
+    they draw in any snapshot is named. Axes that also draw unnamed bars keep their number scale: names standing in
+    for it misplaced the scale when one die's faces (named 1-6) gave way to sums of five and seven dice (unnamed, up
+    to 42), and the names 1-12 crowded the left of an axis running to 42 (runs/seq-prob, 2026-12-03)."""
+    for v in views:
+        for it in v["items"].values():
+            if (it["type"] == "bars" and not it.get("names")) or (it["type"] == "box" and not it.get("name")):
+                return []
     out: dict[float, str] = {}
     for v in views:
         for it in v["items"].values():
@@ -381,6 +388,32 @@ def _bar_names(views: list[dict]) -> list[tuple[float, str]]:
             elif it["type"] == "box" and it.get("name"):
                 out[round(it["x"], 9)] = it["name"]
     return sorted(out.items())
+
+
+NAME_GAP = 0.06  # the least room between two names on one row
+
+
+def _names_clear(named: list[tuple[float, str]], x: tuple[float, float], left: float, right: float,
+                 step: int) -> bool:
+    """Whether names `step` apart (1: one row; 2: two alternating rows) stand clear of each other on screen."""
+    sx = [left + (t - x[0]) / (x[1] - x[0]) * (right - left) for t, _n in named]
+    half = [text_half(n)[0] for _t, n in named]
+    return all(sx[k + step] - sx[k] >= half[k] + half[k + step] + NAME_GAP for k in range(len(named) - step))
+
+
+def _fit_names(named: list[tuple[float, str]], x: tuple[float, float], left: float, right: float,
+               width: float) -> tuple[list[tuple[float, str]], bool]:
+    """The bar names to show and whether they take two rows. Names that won't fit side by side go on two rows,
+    alternating; where two rows still overlap, every other name is left out until they stand apart (a long run of
+    numbered bars), as number ticks are."""
+    if not named or x[1] <= x[0]:
+        return named, False
+    while True:
+        if _names_clear(named, x, left, right, 1) and sum(text_half(n)[0] * 2 for _x, n in named) <= (width - 1.0) * 0.92:
+            return named, False
+        if _names_clear(named, x, left, right, 2) or len(named) <= 2:
+            return named, True
+        named = named[::2]
 
 
 @dataclass
@@ -482,9 +515,7 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
     left = region.cx - region.w / 2 + ylabel_w + TICK_GAP + 0.08
     right = region.cx + region.w / 2 - 0.12
     top = region.top - title - TEXT_H - 0.16  # the y-axis name sits above the plot, clear of the title
-    named = _bar_names(views)
-    # category names that won't fit side by side go on two rows, alternating, not dropped
-    two_rows = bool(named) and sum(text_half(n)[0] * 2 for _x, n in named) > (region.w - 1.0) * 0.92
+    named, two_rows = _fit_names(_bar_names(views), x, left, right, region.w)
     bottom = region.bottom + TEXT_H + TICK_GAP + 0.04 + (TEXT_H + 0.02 if two_rows else 0.0)
     if right - left < MIN_PLOT or top - bottom < MIN_PLOT * 0.8:
         raise PictureError(f"the axes need more room than {region.w:.1f} by {region.h:.1f}")
@@ -533,16 +564,19 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
         setattr(lay, name, ticks)
     for _t, text, c in lay.xticks + lay.yticks:
         obstacles.boxes.append((c, text_half(text)))
-    if first["xlabel"]:
-        half = text_half(first["xlabel"])
+    # an axis name may change between snapshots (Axes.retitle): the place is kept for the longest one
+    xname = max((v["xlabel"] for v in views if v["xlabel"]), key=lambda t: text_half(t)[0], default=None)
+    yname = max((v["ylabel"] for v in views if v["ylabel"]), key=lambda t: text_half(t)[0], default=None)
+    if xname:
+        half = text_half(xname)
         c = np.array([right - half[0] + ROOM, bottom - TICK_GAP - TEXT_H / 2])
         if any(np.all(np.abs(c - c2) < half + h2) for c2, h2 in obstacles.boxes):  # the last tick gives way
             lay.xticks = [t for t in lay.xticks if not np.all(np.abs(c - t[2]) < half + text_half(t[1]))]
             obstacles.boxes = [(t[2], text_half(t[1])) for t in lay.xticks + lay.yticks]
         lay.xlabel = c
         obstacles.boxes.append((c, half))
-    if first["ylabel"]:
-        half = text_half(first["ylabel"])
+    if yname:
+        half = text_half(yname)
         lay.ylabel = np.array([max(lay.yaxis_x, left + half[0] - ROOM), top + 0.05 + TEXT_H / 2])
         obstacles.boxes.append((lay.ylabel, half))
     # what each label keeps clear of: the axes, the tick labels, and everything on screen with it (a vector

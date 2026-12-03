@@ -79,7 +79,9 @@ view but cells, code and tape) gets the room, so every other view makes it small
 third of the frame. Use one only when the video is about the code's lines, and use the slide's own example over a \
 smaller made-up one. A view too big for the frame is refused with the reason, except where it says it scrolls.
 Every view supports v.hide() and v.show(): hiding keeps its contents but removes it from later snapshots; \
-showing restores it in creation order. Hide a view BEFORE creating its replacement. Up to 12 views may be \
+showing restores it in creation order. A title and axis names must name what is on screen now: when a view starts \
+showing something else, change them with v.retitle(title) (axes: a.retitle(title, xlabel=..., ylabel=...); an \
+argument left out stays), e.g. one die's faces, then the sum of 7 dice: a.retitle('sum of 7 dice', xlabel='sum'). Hide a view BEFORE creating its replacement. Up to 12 views may be \
 created over a program, with at most 3 visible at once. The engine computes positions and sizes before \
 rendering, keeps text readable, and scrolls supporting formulas when necessary. You choose which views must \
 be seen together. A 3D scene plus axes plus a formula usually needs separate steps in the dialogue frame \

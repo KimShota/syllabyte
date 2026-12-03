@@ -88,6 +88,17 @@ def _style(style):
     raise PictureError(f"unknown style {style!r}; use one of {', '.join(STYLES)}")
 
 
+def _title(title) -> str | None:
+    if title is not None and len(str(title)) > MAX_TITLE:
+        # left out, not refused: in runs/picture-p4 a 20-character title refused a whole picture, and the
+        # redraw lost it (the lines say what a title would)
+        return None
+    return None if title is None else str(title)
+
+
+_KEEP = object()  # an argument left out: the value stays as it is
+
+
 class _View:
     kind = ""
 
@@ -99,13 +110,13 @@ class _View:
         if sum(v.visible for v in _views.values()) >= MAX_VIEWS:
             raise PictureError(f"at most {MAX_VIEWS} views on screen; call an existing view's hide() before "
                                "creating another, then show() it again when needed")
-        if title is not None and len(str(title)) > MAX_TITLE:
-            # left out, not refused: in runs/picture-p4 a 20-character title refused a whole picture, and the
-            # redraw lost it (the lines say what a title would)
-            title = None
-        self.name, self.title = name, None if title is None else str(title)
+        self.name, self.title = name, _title(title)
         self.visible = True
         _views[name] = self
+
+    def retitle(self, title):
+        """A new title from the next snapshot on, for when the view starts showing something else (None: none)."""
+        self.title = _title(title)
 
     def hide(self):
         """Remove this view from subsequent snapshots, retaining its contents and identity."""
@@ -1088,6 +1099,16 @@ class Axes(_View):
 
     def remove(self, key):
         self._items.pop(str(key), None)
+
+    def retitle(self, title=_KEEP, xlabel=_KEEP, ylabel=_KEEP):
+        """A new title and axis names from the next snapshot on (runs/seq-prob: 'one die roll' and 'face' stayed
+        over the sums of 7 and 30 dice); an argument left out stays as it is."""
+        if title is not _KEEP:
+            super().retitle(title)
+        if xlabel is not _KEEP:
+            self.xlabel = _math_label(xlabel)
+        if ylabel is not _KEEP and self.yaxis:
+            self.ylabel = _math_label(ylabel)
 
     def state(self):
         return {"kind": self.kind, "title": self.title, "x": None if self.x is None else list(self.x),

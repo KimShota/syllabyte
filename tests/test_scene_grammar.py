@@ -716,3 +716,47 @@ def test_the_critic_sees_the_first_snapshot_not_the_whole_program():
     seen = json.loads(as_seen(script))["segments"][0]["beats"][0]["draw"]
     assert seen == ["p = Picture(...)  # draws a timeline; on screen: its first snapshot only"]
 
+
+
+def _clear(ticks, text_half) -> bool:
+    rows: dict[float, list] = {}
+    for _t, text, c in ticks:
+        rows.setdefault(round(float(c[1]), 3), []).append((float(c[0]), text_half(text)[0]))
+    return all(b[0] - a[0] >= a[1] + b[1] for row in rows.values() for a, b in zip(row, row[1:]))
+
+
+def test_named_bars_beside_unnamed_ones_keep_the_number_scale():
+    # one die's faces (named) gave way to sums of seven dice (unnamed, up to 42): the names 1-6 stood in for the
+    # scale and crowded the left of an axis running to 42 (runs/seq-prob, 2026-12-03)
+    src = ("a = axes('a', xlabel='sum')\na.bars('one', [1/6]*6, x=[1, 2, 3, 4, 5, 6], labels=['1','2','3','4','5','6'])\n"
+           "snap('one die')\na.remove('one')\na.bars('seven', [1] * 36, x=list(range(7, 43)))\nsnap('seven dice')")
+    m = L.plan(run(src), 3.8, 4.7, 2.35).math["a"]
+    assert [text for _t, text, _c in m.xticks] and all(text.isdigit() and int(text) % 10 == 0 for _t, text, _c in m.xticks)
+
+
+def test_too_many_named_bars_for_two_rows_drop_every_other_name():
+    from animation_agent.scene.math_layout import text_half
+
+    src = f"a = axes('a')\na.bars('b', [1] * 30, labels=[str(k) for k in range(100, 130)])\nsnap()"
+    m = L.plan(run(src), 3.8, 4.7, 2.35).math["a"]
+    shown = [text for _t, text, _c in m.xticks]
+    assert 2 <= len(shown) < 30 and shown[0] == "100" and _clear(m.xticks, text_half)
+
+
+def test_a_view_is_retitled_when_it_starts_showing_something_else():
+    # 'one die roll' and 'face' stayed over the sums of 7 and 30 dice (runs/seq-prob, 2026-12-03)
+    from animation_agent.scene.math_layout import text_half
+
+    src = ("a = axes('a', title='one die roll', xlabel='face', ylabel='chance')\na.bars('one', [1/6]*6)\nsnap('one')\n"
+           "a.remove('one')\na.bars('seven', [1] * 36, x=list(range(7, 43)))\n"
+           "a.retitle('sum of 7 dice', xlabel='dice sum')\nsnap('seven')\n"
+           "c = cells('c', [1, 2], title='before')\nsnap('cells')\nc.retitle(None)\nsnap('untitled')")
+    snaps = run(src)
+    assert [(s["views"]["a"]["title"], s["views"]["a"]["xlabel"]) for s in snaps[:2]] == \
+        [("one die roll", "face"), ("sum of 7 dice", "dice sum")]
+    assert snaps[1]["views"]["a"]["ylabel"] == "chance"  # left out: kept
+    assert snaps[2]["views"]["c"]["title"] == "before" and snaps[3]["views"]["c"]["title"] is None
+    # the axis name's place is kept for the longer name, inside the frame
+    m = L.plan(snaps[:2], 3.8, 4.7, 2.35).math["a"]
+    half = text_half("dice sum")[0]
+    assert m.xlabel[0] + half <= 3.8 / 2 + 0.2
