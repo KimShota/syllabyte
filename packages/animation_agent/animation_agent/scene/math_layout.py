@@ -439,6 +439,29 @@ class AxesLayout:
                 y0 + (p[1] - self.y[0]) / (self.y[1] - self.y[0]) * (y1 - y0))
 
 
+def _discrete_ys(views: list[dict]) -> list[float]:
+    """The heights of what is drawn as separate things (bars, points, boxes, error bars): a y range given by the
+    program must hold them. A curve may leave its axes on purpose (1/x near 0, clipped); a bar may not."""
+    return _data_extent([{**v, "items": {k: it for k, it in v["items"].items()
+                                        if it["type"] in ("bars", "rects", "box", "errors", "points", "point")}}
+                         for v in views])[1]
+
+
+def _covering(y: tuple[float, float], ys: list[float], views: list[dict]) -> tuple[float, float]:
+    """The program's y range, widened to hold every bar, point and box it draws (runs/emphasis-prob, 2026-12-03:
+    y=(0, 0.6) cut a bar of 0.8 off at the top), with the room above a bar for its value; as given when all fit."""
+    lo, hi = y
+    if not ys or (min(ys) >= lo and max(ys) <= hi):
+        return y
+    valued = any(it["type"] == "bars" and it.get("values") for v in views for it in v["items"].values())
+    span = max(hi, max(ys)) - min(lo, min(ys))
+    if max(ys) > hi:
+        hi = max(ys) + span * (0.24 if valued else 0.06)
+    if min(ys) < lo:
+        lo = min(ys) - span * 0.06
+    return lo, hi
+
+
 def _ranges(views: list[dict]) -> tuple[tuple[float, float], tuple[float, float]]:
     first = views[0]
     xs, ys = _data_extent(views)
@@ -450,7 +473,7 @@ def _ranges(views: list[dict]) -> tuple[tuple[float, float], tuple[float, float]
     else:
         x = (-5.0, 5.0)
     if first["y"] is not None:
-        return x, (float(first["y"][0]), float(first["y"][1]))
+        return x, _covering((float(first["y"][0]), float(first["y"][1])), _discrete_ys(views), views)
     if not ys:
         return x, x
     lo, hi = min(ys), max(ys)

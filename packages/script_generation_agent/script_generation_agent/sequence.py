@@ -577,7 +577,9 @@ _EMPHASIS_PARTS: dict[str, dict[str, tuple[str, str, int]]] = {
         "deliver_1": (
             "MORE INTUITION: say why the idea works in pictures and plain words first; state the formal rule once, "
             "briefly, and tie each of its symbols to the picture.",
-            "One more snapshot for the picture behind the rule, before the rule is written.",
+            "One more snapshot for the picture behind the rule, before the rule is written. A series of cases "
+            "(n = 1, 5, 30) is one picture drawn again under the same key for each, so the change is what is seen, "
+            "and each case's number is in its caption or the axes' title (retitle), not a label that may not fit.",
             1),
         "deliver_2": (
             "MORE INTUITION: the worked example still states the KU's essential equation or step; each step is said "

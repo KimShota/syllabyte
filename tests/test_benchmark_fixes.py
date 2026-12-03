@@ -212,3 +212,46 @@ def test_a_layout_bug_is_a_refusal_not_a_crash(monkeypatch):
     problem = specs._picture_problem("c = cells('c', [1, 2])\nsnap()", "full")
     specs._picture_problem.cache_clear()
     assert problem is not None and "can't be laid out" in problem
+
+
+# runs/emphasis-prob (2026-12-03): the emphasis live check's pictures
+
+
+def test_a_bar_taller_than_the_given_y_range_widens_it():
+    # y=(0, 0.6) cut the bar of 0.8 off at the top
+    lay = fits("a = axes('a', x=(-1, 2), y=(0, 0.6))\na.bars('x', [0.8, 0.2], x=[0, 1])\nsnap('two lumps')\n"
+               "a.remove('x')\na.points('p', [0.5], [-0.2])\nsnap('below')").math["a"]
+    lo, hi = lay.y
+    assert hi >= 0.8 and lo <= -0.2
+
+
+def test_a_curve_may_still_leave_a_given_y_range():
+    lay = fits("a = axes('a', x=(0.1, 3), y=(0, 4))\na.plot('f', lambda x: 1 / x)\nsnap('1/x')").math["a"]
+    assert lay.y == (0.0, 4.0)
+
+
+def test_bars_that_fit_keep_the_given_y_range():
+    lay = fits("a = axes('a', x=(-1, 2), y=(0, 0.6))\na.bars('x', [0.5, 0.2], x=[0, 1])\nsnap('fits')").math["a"]
+    assert lay.y == (0.0, 0.6)
+
+
+def test_placeholder_names_on_a_number_scale_are_refused():
+    result = run_program("a = axes('a', x=(-4, 4))\na.bars('d', [0.7, 0.2, 0.07, 0.03], x=[-1, 0, 1, 2], "
+                         "labels=['a', 'b', 'c', 'd'])\nsnap('skewed')")
+    assert not result.ok and "placeholders" in result.error
+    # categories are fine, and so are letters that name something on a category chart
+    assert run_program("a = axes('a')\na.bars('d', [1, 2, 3], labels=['a', 'b', 'c'])\nsnap('s')").ok
+    assert run_program("a = axes('a', x=(0, 4))\na.bars('d', [1, 2, 3], x=[1, 2, 3], labels=['Q1', 'Q2', 'Q3'])\n"
+                       "snap('s')").ok
+
+
+def test_a_formula_that_scrolls_draws_no_marker():
+    # a small grey triangle above working whose first lines had scrolled up read as a stray mark
+    from animation_agent.scene.draw import PictureRunner
+    lines = "".join(f"f.add(r'Z_{k} = \\frac{{S_n - n\\mu}}{{\\sigma\\sqrt{{n}}}}')\nsnap('line {k}')\n" for k in range(4))
+    snaps = run("a = axes('a', x=(0, 1), y=(0, 1))\na.plot('f', lambda x: x)\nf = formula('f')\n" + lines)
+    runner = PictureRunner(None, snaps, DIALOGUE)
+    scrolled = [i for i in range(len(snaps)) if runner.layouts[runner.where[i][0]].math["f"].start[runner.where[i][1]] > 0]
+    assert scrolled, "the working never scrolled, so this tests nothing"
+    for i in scrolled:
+        assert not [k for k in runner.parts(i) if k.endswith(":more")]

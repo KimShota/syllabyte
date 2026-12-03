@@ -788,6 +788,12 @@ def _marching_squares(F, xr, yr, level, n=48) -> list[list[list[float]]]:
     return lines
 
 
+def _placeholders(names: list[str]) -> bool:
+    """Bar names that only count the bars: 'a', 'b', 'c'... (or 'A', 'B', 'C'...), three or more in order."""
+    return len(names) >= 3 and all(len(n) == 1 and n.isalpha() for n in names) and \
+        all(ord(b) - ord(a) == 1 for a, b in zip(names, names[1:]))
+
+
 class Axes(_View):
     """Axes over x in `x` (and y in `y`, or fitted to what is drawn), with curves, shaded areas, Riemann
     rectangles, lines, points, a vector field or level curves on them. Each thing has a key: drawing it again
@@ -929,6 +935,11 @@ class Axes(_View):
             names = [str(n).strip() for n in labels]
             if len(names) != len(heights) or any(len(n) > MAX_MATH_LABEL for n in names):
                 raise PictureError(f"{self.name}: {key}: one label per bar, each at most {MAX_MATH_LABEL} characters")
+            if x is not None and _placeholders(names):
+                # runs/emphasis-prob (2026-12-03): bars at z = -1..2 named 'a'-'d' took the axis's numbers away
+                raise PictureError(f"{self.name}: {key}: labels {names} are placeholders, and on a number scale (x "
+                                   "given) they replace the axis's numbers: leave labels out so the axis shows the "
+                                   "values, or name each bar by what it is")
         w = _num(width) * (min(b - a for a, b in zip(sorted(xs), sorted(xs)[1:])) if len(xs) > 1 else 1.0)
         shown = [f"{h:g}" if len(f"{h:g}") <= 6 else f"{h:.3g}" for h in heights] if values else None
         self._put(key, {"type": "bars", "bars": [[cx - w / 2, cx + w / 2, h] for cx, h in zip(xs, heights)],

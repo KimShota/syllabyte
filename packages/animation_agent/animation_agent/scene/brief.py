@@ -155,9 +155,13 @@ complex number (lambda x, y: complex(x, y) ** 2: a conformal map; polar coordina
 square whose lines it sends; a.heat(key, F, n=16) the plane coloured by F(x, y), dark low and bright high, under \
 everything else (a temperature, a density, a loss surface from above), returning (lowest, highest). \
 Data: a.bars(key, heights, x=None, labels=None, style='visited', values=False, base=None) a bar chart (labels \
-names each bar on the x-axis, at most 8 characters; values=True writes each height on its bar; base=[...] stands \
+names each bar on the x-axis, at most 8 characters, and takes the axis's numbers away: bars at x positions on a \
+number scale need no labels, never placeholders like 'a', 'b', 'c'; values=True writes each height on its bar; base=[...] stands \
 each bar on top of another series: stacked bars), returning the total; a.histogram(key, data, bins=8, \
-range=None) bars counting the data in equal bins, returning the counts; a.points(key, xs, ys, style='current', \
+range=None) bars counting the data in equal bins, returning the counts. A distribution (a pmf, the sum of n dice) \
+is bars, not points: points on a curve hide how far the shape is from it. To show a shape changing (n = 1, 5, 30), \
+draw the bars again under the same key for each case, so one set of bars changes in place beside the curve; \
+a.points(key, xs, ys, style='current', \
 label=None) a scatter (one thing however many points, at most 60); a.boxplot(key, data, x=1, name=None) a box plot computed \
 from the data (quartiles, whiskers, outliers; name labels it on the x-axis), returning (q1, median, q3); \
 a.errors(key, xs, ys, err) points with error bars (a confidence interval). a.mark(key, style), a.remove(key). \

@@ -391,9 +391,8 @@ class PictureRunner:
 
         lay: T.FormulaLayout = self.layout.math[name]
         snap = self._snap
-        if lay.start[snap] > 0:  # older lines scrolled up out of view
-            tri = Triangle(color=GREY_B, fill_color=GREY_B, fill_opacity=1).scale(0.07)
-            out[f"{name}:more"] = tri.move_to([region.cx - region.w / 2 + 0.12, lay.top + T.MORE_H / 2, 0])
+        # older lines that scrolled up out of view get no marker: a video can't be scrolled, and a small grey
+        # triangle beside the working read as a stray mark (runs/emphasis-prob, 2026-12-03); the viewer saw them
         for j, line in enumerate(view["lines"]):
             if not lay.start[snap] <= j < lay.end[snap]:
                 continue
@@ -915,10 +914,7 @@ class PictureRunner:
             if y - lay.bottom > 0.05:
                 pieces.append(DashedLine([x, y, 0], [x, lay.bottom, 0], stroke_width=2, color=GREY_B, dash_length=0.1))
             out[f"{name}:life:{i}"] = VGroup(*pieces)
-        if lay.start[snap] > 0:  # older messages scrolled up out of view
-            tri = Triangle(color=GREY_B, fill_color=GREY_B, fill_opacity=1).scale(0.07)
-            first_w = lay.box_ws[0] if lay.box_ws else lay.box_w
-            out[f"{name}:more"] = tri.move_to([lay.x[0] - first_w / 2 + 0.08, lay.first_row - 0.06, 0])
+        # older messages scrolled up out of view: no marker, as in a formula (_formula)
         for key, m in view["messages"].items():
             if not lay.shown(m["row"], snap):
                 continue
