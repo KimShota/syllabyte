@@ -31,7 +31,7 @@ import { useLearningPlayback } from "./useLearningPlayback";
 /** Something the feed asks the page on screen to do (an automatic prompt's action); `id` makes each one new. */
 export type PlayerCommand = { id: number; videoId: string; kind: "seek"; t: number } | { id: number; videoId: string; kind: "pause" };
 
-/** What a swipe up leads to from this page: another video, the feed's end page, or nothing. */
+/** What a swipe down leads to from this page: another video, the feed's end page, or nothing. */
 export type NextPage = { kind: "video"; title: string } | { kind: "end" } | null;
 
 export function PlayerPage({
@@ -64,7 +64,7 @@ export function PlayerPage({
   onSpeed: (s: Speed) => void;
   /** the quick check is waiting for an answer: the feed must not swipe away */
   onBlockSwipe: (blocked: boolean) => void;
-  /** the page below this one, named in the "swipe up" hint when the video ends */
+  /** the page above this one (the feed climbs, like the roadmaps), named in the "swipe down" hint when the video ends */
   next?: NextPage;
   /** for the page on screen only: its video reached the end with nothing left to answer */
   onEnded?: () => void;
@@ -244,7 +244,7 @@ export function PlayerPage({
     }, DOUBLE_TAP_MS);
   }
 
-  // At the end of a video, a card says what a swipe up leads to; the feed may nudge itself to show it (VideoFeed).
+  // At the end of a video, a card says what a swipe down leads to; the feed may nudge itself to show it (VideoFeed).
   const finished = active && pb.ended && !checkOpen && !misconception;
   useEffect(() => {
     if (finished) onEnded?.();
@@ -288,7 +288,7 @@ export function PlayerPage({
 
       <TermChips terms={chips} onOpen={openTerm} style={{ top: termRowTop }} />
       <SkipFlash skip={skip} />
-      {finished && next ? <SwipeUpHint next={next} top={height / 2 + 48} /> : null}
+      {finished && next ? <SwipeDownHint next={next} top={height / 2 + 48} /> : null}
 
       {playbackSave.failed && !checkOpen ? (
         <Pressable accessibilityRole="button" onPress={() => { void playbackSave.flush(); }} style={{ position: "absolute", top: insets.top + 72, left: 16, right: 16, padding: 12, backgroundColor: "#18181b" }}>
@@ -596,13 +596,13 @@ function SkipFlash({ skip }: { skip: { side: Side; seconds: number; id: number }
   );
 }
 
-/** At the end of a video: the feed goes on below, with a gently bouncing arrow. */
-function SwipeUpHint({ next, top }: { next: Exclude<NextPage, null>; top: number }) {
+/** At the end of a video: the feed goes on above (it climbs, like the roadmaps), with an arrow bouncing the way to swipe. */
+function SwipeDownHint({ next, top }: { next: Exclude<NextPage, null>; top: number }) {
   const bounce = useState(() => new Animated.Value(0))[0];
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(bounce, { toValue: -8, duration: 420, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.timing(bounce, { toValue: 8, duration: 420, easing: Easing.out(Easing.quad), useNativeDriver: true }),
         Animated.timing(bounce, { toValue: 0, duration: 420, easing: Easing.in(Easing.quad), useNativeDriver: true }),
         Animated.delay(500),
       ]),
@@ -613,10 +613,10 @@ function SwipeUpHint({ next, top }: { next: Exclude<NextPage, null>; top: number
   return (
     <View style={[styles.swipeHint, { top }]} pointerEvents="none" accessibilityLiveRegion="polite">
       <Animated.View style={{ transform: [{ translateY: bounce }] }}>
-        <Icon name="keyboard-arrow-up" size={30} color="#fff" />
+        <Icon name="keyboard-arrow-down" size={30} color="#fff" />
       </Animated.View>
       <T variant="codeSm" color="#fff" style={{ fontSize: 13, fontFamily: fonts.monoSemibold }}>
-        {next.kind === "video" ? "Swipe up for the next video" : "Swipe up to finish"}
+        {next.kind === "video" ? "Swipe down for the next video" : "Swipe down to finish"}
       </T>
       {next.kind === "video" ? (
         <T variant="codeSm" color="#cbd5e1" style={{ fontSize: 12, textAlign: "center" }} numberOfLines={2}>
