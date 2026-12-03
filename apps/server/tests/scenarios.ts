@@ -27,7 +27,8 @@ export const DECKS = [
 ];
 
 /** Ann has a course with two lectures, has sat the first lecture's check, and so needs its two videos. */
-export async function annNeedingVideos(opts: Parameters<typeof makeServer>[0] = {}) {
+/** Ann's course with lecture 1's check taken, so its KUs need videos; `emphasis`: what she chose before the check. */
+export async function annNeedingVideos(opts: Parameters<typeof makeServer>[0] = {}, emphasis?: "intuition" | "balanced" | "formal") {
   const s = makeServer(opts);
   const ann = await student(s, "ann@nyu.edu");
   expect(await multipart(ann, "/api/courses", "syllabus", [{ name: "syllabus.pdf", text: "Syllabus of CS-UH 2219E" }])).toBe(200);
@@ -37,6 +38,7 @@ export async function annNeedingVideos(opts: Parameters<typeof makeServer>[0] = 
   await work(s, { kinds: ["deck_read", "placement"] });
   await work(s, { kinds: ["deck"] });
   const first = `lecture-${(await ann.json("/api/courses/mine")).course.lectures[0].n}`;
+  if (emphasis) await ann.rpc("setSittingEmphasis", first, emphasis);
   for (let guard = 0; guard < 40; guard++) {
     const v = await ann.rpc<{ current: { item: { id: string; correct_index: number } } | null; preparing: string | null }>("getSitting", first);
     if (v.preparing === "writing") {

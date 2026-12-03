@@ -4,7 +4,7 @@ import { extname, join } from "node:path";
 import type { DeckKu, DeckResult } from "@syllabyte/core/logic/assemble";
 import { tierDifficulty } from "@syllabyte/core/logic/kuProfile";
 import type { AnalyzerMaterial, CourseFilesView, LectureStateView as LectureState, UploadOrderEntry, UploadView } from "@syllabyte/core/api/types";
-import type { Item, ItemTier, QuestionNeed, Video } from "@syllabyte/core/types";
+import { EMPHASES, type Emphasis, type Item, type ItemTier, type QuestionNeed, type Video } from "@syllabyte/core/types";
 import type { Courses, DeckRow } from "./courses";
 import type { Db } from "./db";
 
@@ -143,7 +143,19 @@ export interface ClaimedJob {
 const parseOf = (deck: DeckRow): DeckParse => JSON.parse(deck.parse_json) as DeckParse;
 const stem = (fileName: string) => fileName.replace(/\.[a-z0-9]+$/i, "");
 const questionKey = (n: QuestionNeed) => `${n.ku_id}|${n.tier}`;
-const videoKey = (kuId: string, level: number) => `${kuId}|${level}`;
+/**
+ * A video job's target: "ku|level", with "|emphasis" added for an emphasis other than balanced
+ * (plan/explanation-emphasis-plan.md D5). Balanced keeps the id it had before emphasis existed, so a job queued then
+ * still names its request.
+ */
+export const videoKey = (kuId: string, level: number, emphasis: Emphasis = "balanced") =>
+  emphasis === "balanced" ? `${kuId}|${level}` : `${kuId}|${level}|${emphasis}`;
+export function parseVideoKey(key: string): { kuId: string; level: number; emphasis: Emphasis } {
+  const [kuId, level, emphasis = "balanced"] = key.split("|");
+  return { kuId, level: Number(level), emphasis: (EMPHASES as readonly string[]).includes(emphasis) ? (emphasis as Emphasis) : "balanced" };
+}
+/** The folder (and media path part) of a video's files: L2 for balanced, L2-formal otherwise. */
+export const videoVariant = (level: number, emphasis: Emphasis = "balanced") => (emphasis === "balanced" ? `L${level}` : `L${level}-${emphasis}`);
 type VideoStatus = "waiting" | "making" | "ready" | "failed";
 
 /**
@@ -1140,22 +1152,22 @@ export class Uploads {
   // ------------------------------------------------------------------ videos made by the pipeline (participant-ready-plan.md S1)
 
   private setVideoStatus(j: JobRow, status: VideoStatus): void {
-    const [kuId, level] = j.target_id.split("|");
-    this.db.prepare("UPDATE video_requests SET status = ? WHERE course_id = ? AND ku_id = ? AND level = ?").run(status, j.course_id, kuId, Number(level));
+    const { kuId, level, emphasis } = parseVideoKey(j.target_id);
+    this.db.prepare("UPDATE video_requests SET status = ? WHERE course_id = ? AND ku_id = ? AND level = ? AND emphasis = ?").run(status, j.course_id, kuId, level, emphasis);
   }
 
   /**
    * One job for each video a student needs that nobody is making (U18): the requests the server recorded as 'waiting'.
-   * Classmates at the same level share the request, so the video is made once (U8). Earlier lectures first.
+   * Classmates at the same level and emphasis share the request, so the video is made once (U8). Earlier lectures first.
    */
   syncVideoJobs(): number {
     const waiting = this.db
-      .prepare("SELECT course_id, ku_id, level, lecture_n FROM video_requests WHERE status = 'waiting' ORDER BY lecture_n, requested_at")
-      .all() as { course_id: string; ku_id: string; level: number; lecture_n: number }[];
+      .prepare("SELECT course_id, ku_id, level, emphasis, lecture_n FROM video_requests WHERE status = 'waiting' ORDER BY lecture_n, requested_at")
+      .all() as { course_id: string; ku_id: string; level: number; emphasis: Emphasis; lecture_n: number }[];
     const busy = this.db.prepare("SELECT 1 FROM jobs WHERE course_id = ? AND kind = 'video' AND target_id = ? AND status IN ('queued', 'claimed', 'failed')");
     let queued = 0;
     for (const r of waiting) {
-      const key = videoKey(r.ku_id, r.level);
+      const key = videoKey(r.ku_id, r.level, r.emphasis);
       if (busy.get(r.course_id, key)) continue;
       if (!this.kuOf(r.course_id, r.ku_id)) continue; // its deck is gone: nothing to make it from
       this.enqueue("video", key, r.course_id, r.lecture_n);
@@ -1165,10 +1177,10 @@ export class Uploads {
   }
 
   private videoPayload(j: JobRow): Record<string, unknown> {
-    const [kuId, levelText] = j.target_id.split("|");
+    const { kuId, level, emphasis } = parseVideoKey(j.target_id);
     const found = this.kuOf(j.course_id!, kuId);
     if (!found) throw new UploadError(`no KU ${kuId} in this course`, 404);
-    const req = this.db.prepare("SELECT prereq_ids, lecture_n FROM video_requests WHERE course_id = ? AND ku_id = ? AND level = ?").get(j.course_id, kuId, Number(levelText)) as
+    const req = this.db.prepare("SELECT prereq_ids, lecture_n FROM video_requests WHERE course_id = ? AND ku_id = ? AND level = ? AND emphasis = ?").get(j.course_id, kuId, level, emphasis) as
       | { prereq_ids: string; lecture_n: number }
       | undefined;
     if (!req) throw new UploadError(`no video request for ${j.target_id}`, 404);
@@ -1184,7 +1196,8 @@ export class Uploads {
     return {
       deck_id: found.deck.id,
       ku: found.ku,
-      level: Number(levelText),
+      level,
+      emphasis,
       lecture_n: req.lecture_n,
       topic_id: entry.topic_id,
       short_title: entry.short_title,
@@ -1195,8 +1208,8 @@ export class Uploads {
   }
 
   /** Where a video's files are kept. Only called with ids the server made. */
-  videoDir(courseId: string, kuId: string, level: number): string {
-    return join(this.filesDir, "videos", courseId, kuId, `L${level}`);
+  videoDir(courseId: string, kuId: string, level: number, emphasis: Emphasis = "balanced"): string {
+    return join(this.filesDir, "videos", courseId, kuId, videoVariant(level, emphasis));
   }
 
   /** The worker sends a video's files before its result. */
@@ -1207,21 +1220,21 @@ export class Uploads {
     if (!(VIDEO_FILES as readonly string[]).includes(name)) throw new UploadError(`unknown video file ${name}`, 400);
     if (!bytes.length) throw new UploadError("an empty file", 400);
     const [first, second] = j.target_id.split("|");
-    const dir = j.kind === "misconception" ? this.clipDir(j.course_id!, first, Number(second)) : this.videoDir(j.course_id!, first, Number(second));
+    const v = parseVideoKey(j.target_id);
+    const dir = j.kind === "misconception" ? this.clipDir(j.course_id!, first, Number(second)) : this.videoDir(j.course_id!, v.kuId, v.level, v.emphasis);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, name), bytes);
   }
 
   /** A made video's file, or null. */
-  videoFile(courseId: string, kuId: string, level: number, name: string): string | null {
-    if (!(VIDEO_FILES as readonly string[]).includes(name) || !Number.isInteger(level)) return null;
-    const path = join(this.videoDir(courseId, kuId, level), name);
+  videoFile(courseId: string, kuId: string, level: number, name: string, emphasis: Emphasis = "balanced"): string | null {
+    if (!(VIDEO_FILES as readonly string[]).includes(name) || !Number.isInteger(level) || !EMPHASES.includes(emphasis)) return null;
+    const path = join(this.videoDir(courseId, kuId, level, emphasis), name);
     return existsSync(path) ? path : null;
   }
 
   private videoResult(j: JobRow, r: VideoResult): void {
-    const [kuId, levelText] = j.target_id.split("|");
-    const level = Number(levelText);
+    const { kuId, level, emphasis } = parseVideoKey(j.target_id);
     const v = r.video;
     const items = Array.isArray(r.items) ? r.items : [];
     if (!v || v.ku_id !== kuId || v.file_level !== level) throw new UploadError("a video result needs a video for the job's KU and level");
@@ -1230,15 +1243,15 @@ export class Uploads {
       if (!id || !ids.has(id)) throw new UploadError(`the video asks for item ${String(id)}, which the result does not carry`);
     }
     if (!Array.isArray(v.claims) || !Array.isArray(v.segments) || !(v.duration_s > 0)) throw new UploadError("a video result needs segments, claims and a duration");
-    if (!this.videoFile(j.course_id!, kuId, level, "video.mp4")) throw new UploadError("the video file was not sent");
+    if (!this.videoFile(j.course_id!, kuId, level, "video.mp4", emphasis)) throw new UploadError("the video file was not sent");
     // the urls are the server's (they depend on who asks), not the worker's
     const { video_url: _v, poster_url: _p, vtt_url: _t, ...rest } = v;
     this.db
       .prepare(
-        "INSERT INTO videos (course_id, ku_id, level, video_json, items_json, flags_json, made_at) VALUES (?, ?, ?, ?, ?, ?, ?) " +
-          "ON CONFLICT (course_id, ku_id, level) DO UPDATE SET video_json = excluded.video_json, items_json = excluded.items_json, flags_json = excluded.flags_json, made_at = excluded.made_at",
+        "INSERT INTO videos (course_id, ku_id, level, emphasis, video_json, items_json, flags_json, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
+          "ON CONFLICT (course_id, ku_id, level, emphasis) DO UPDATE SET video_json = excluded.video_json, items_json = excluded.items_json, flags_json = excluded.flags_json, made_at = excluded.made_at",
       )
-      .run(j.course_id, kuId, level, JSON.stringify(rest), JSON.stringify(items), JSON.stringify(Array.isArray(r.flags) ? r.flags : []), this.now());
+      .run(j.course_id, kuId, level, emphasis, JSON.stringify(rest), JSON.stringify(items), JSON.stringify(Array.isArray(r.flags) ? r.flags : []), this.now());
     this.setVideoStatus(j, "ready");
     this.courses.touched(j.course_id!);
   }

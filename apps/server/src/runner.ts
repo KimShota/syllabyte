@@ -112,7 +112,7 @@ export class StateRunner {
     const active = this.opts.courseIdOf?.(userId) ?? NO_COURSE;
     const live = getState();
     const part = (d: Partial<DemoState>): Omit<CourseExport, "course_id" | "code" | "name" | "active"> => ({
-      profile: { levels: d.levels ?? {}, made: d.made ?? {}, sittings: d.sittings ?? {} },
+      profile: { levels: d.levels ?? {}, made: d.made ?? {}, made_emphasis: d.made_emphasis ?? {}, sittings: d.sittings ?? {} },
       learning_sessions: d.learning_sessions ?? {}, misconception_requests: d.misconception_requests ?? [], responses: d.responses ?? [], notes: d.notes ?? [], self_explanations: d.self_explanations ?? [],
       reports: d.reports ?? [],
     });
@@ -140,7 +140,7 @@ export interface CourseExport {
   name: string;
   /** the course they were in when they downloaded */
   active: boolean;
-  profile: Pick<DemoState, "levels" | "made" | "sittings">;
+  profile: Pick<DemoState, "levels" | "made" | "made_emphasis" | "sittings">;
   responses: DemoState["responses"];
   notes: DemoState["notes"];
   self_explanations: DemoState["self_explanations"];

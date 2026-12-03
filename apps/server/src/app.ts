@@ -3,7 +3,8 @@ import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import type { UploadOrderEntry } from "@syllabyte/core/api/types";
 import { studyCsv } from "@syllabyte/core/logic/instruments";
-import type { ItemTier } from "@syllabyte/core/types";
+import { EmphasisError, emphasisCsv, overrideEmphasis } from "./emphasis";
+import type { DemoState, Emphasis, ItemTier } from "@syllabyte/core/types";
 import { deleteAccount } from "./accounts";
 import { Auth, type User } from "./auth";
 import { advanceClock, advanceToModuleEnd, getClock, resetClock } from "./clock";
@@ -257,6 +258,29 @@ export function createApp({ db, auth, runner, courses, uploads, workerToken, cor
     return c.body(studyCsv(participants), 200, { "Content-Type": "text/csv; charset=utf-8" });
   });
 
+  /** Every explanation-emphasis choice and the emphasis of every made video (src/emphasis.ts): researchers only. */
+  app.get("/api/research/emphasis.csv", (c) => {
+    if (c.get("user").role !== "researcher") return c.json({ error: "researchers only" }, 403);
+    return c.body(emphasisCsv(db), 200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="syllabyte-emphasis.csv"' });
+  });
+
+  /**
+   * A support case: a lecture check's emphasis set by a researcher (src/emphasis.ts). Body: { participant_code,
+   * course_id, lecture_n, emphasis }. Only that lecture's videos not made yet follow it.
+   */
+  app.post("/api/research/emphasis", async (c) => {
+    if (c.get("user").role !== "researcher") return c.json({ error: "researchers only" }, 403);
+    try {
+      const { user_id, doc, ...out } = overrideEmphasis(db, ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>);
+      // the lecture's videos not made yet are asked for in the new emphasis now, not at the student's next change
+      if (courses.courseOf(user_id) === out.course_id) courses.recordVideoNeeds(user_id, doc as DemoState);
+      return c.json(out);
+    } catch (e) {
+      if (e instanceof EmphasisError) return c.json({ error: e.message }, e.status);
+      throw e;
+    }
+  });
+
   /**
    * Students' error reports (src/reports.ts), researchers only: JSON, or ?format=csv for a spreadsheet. By study code,
    * never by email, so the list can be shared with an instructor as it is.
@@ -387,12 +411,15 @@ export function createApp({ db, auth, runner, courses, uploads, workerToken, cor
   /**
    * A made video's file (video.mp4, poster.jpg, captions.vtt). Like the file links, the signature in the query is the
    * permission: the video player and the image view cannot send the app's token. The server signs these urls into the
-   * course it hands each student, for the one video (course, KU, level) and no other.
+   * course it hands each student, for the one video (course, KU, level, emphasis) and no other. The level part is "2"
+   * for a balanced video (as before emphasis existed) or "2-formal" (plan/explanation-emphasis-plan.md D5).
    */
   app.get("/api/media/:course/:ku/:level/:name", (c) => {
     const { course, ku, level, name } = c.req.param();
     if (!auth.checkLink(`media:${course}/${ku}/L${level}`, c.req.query("e"), c.req.query("s"))) return c.json({ error: "This link has expired. Open the video again from the app." }, 403);
-    const path = uploads.videoFile(course, ku, Number(level), name);
+    const [levelText, emphasis = "balanced"] = level.split("-");
+    if (emphasis === "balanced" && level.includes("-")) return c.json({ error: "No such file." }, 404);
+    const path = uploads.videoFile(course, ku, Number(levelText), name, emphasis as Emphasis);
     if (!path) return c.json({ error: "No such file." }, 404);
     return serveFile(c, path, MEDIA_TYPES[extname(name).toLowerCase()] ?? "application/octet-stream");
   });

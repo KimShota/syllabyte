@@ -480,6 +480,8 @@ export interface SittingState {
    * (plan/explanation-emphasis-plan.md). Missing on sittings from before the choice existed: they count as balanced.
    */
   emphasis?: Emphasis;
+  /** a researcher's changes to `emphasis` after it was fixed, oldest first (support cases; apps/server/src/emphasis.ts) */
+  emphasis_changes?: { from: Emphasis | null; to: Emphasis; at: number; by: "researcher" }[];
 }
 
 /** What a student asks videos to stress: intuition, a balance, or formal detail (plan/explanation-emphasis-plan.md). */

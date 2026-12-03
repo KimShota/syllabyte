@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { openDb } from "../src/db";
+import { parseVideoKey, videoKey, videoVariant } from "../src/uploads";
 import { videoOf, work } from "./fakeWorker";
 import { makeServer } from "./helpers";
 import { annNeedingVideos, multipart, student, type Server } from "./scenarios";
@@ -257,5 +258,113 @@ describe("a database from before the video job", () => {
     expect(db.prepare("SELECT id, kind FROM jobs").all()).toEqual([{ id: "j1", kind: "question" }]);
     db.prepare("INSERT INTO jobs (id, kind, target_id, status, created_at) VALUES ('j2', 'video', 'ku|2', 'queued', 2)").run();
     expect(db.prepare("SELECT COUNT(*) AS n FROM videos").get()).toEqual({ n: 0 });
+  });
+});
+
+describe("the explanation emphasis (plan/explanation-emphasis-plan.md)", () => {
+  it("makes, stores and hands over a formal video under its own key, folder and link", async () => {
+    const { s, ann, annId, courseId } = await annNeedingVideos({}, "formal");
+    expect(s.courses.videoRequests(courseId).map((r) => r.emphasis)).toEqual(["formal", "formal"]);
+    const done = await work(s, { kinds: ["video"] });
+    expect(done.map((j) => j.payload.emphasis)).toEqual(["formal", "formal"]);
+    const [job] = done;
+    const target = (s.db.prepare("SELECT target_id FROM jobs WHERE id = ?").get(job.id) as { target_id: string }).target_id;
+    expect(target).toBe(`${job.payload.ku.id}|${job.payload.level}|formal`);
+    expect(s.courses.videoRequests(courseId).map((r) => r.status)).toEqual(["ready", "ready"]);
+    const rows = s.db.prepare("SELECT ku_id, level, emphasis FROM videos WHERE course_id = ?").all(courseId) as { ku_id: string; level: number; emphasis: string }[];
+    expect(rows.map((r) => r.emphasis)).toEqual(["formal", "formal"]);
+    const [r] = rows;
+    expect(s.uploads.videoDir(courseId, r.ku_id, r.level, "formal")).toMatch(new RegExp(`/L${r.level}-formal$`));
+    expect(s.uploads.videoFile(courseId, r.ku_id, r.level, "video.mp4", "formal")).not.toBeNull();
+    expect(s.uploads.videoFile(courseId, r.ku_id, r.level, "video.mp4")).toBeNull(); // no balanced one was made
+
+    const fx = s.courses.fixturesFor(annId)!;
+    expect(fx.videos).toHaveLength(2);
+    expect(fx.videos[0].video_url).toMatch(new RegExp(`^/api/media/${courseId}/${fx.videos[0].ku_id}/${fx.videos[0].file_level}-formal/video\\.mp4\\?e=`));
+    expect((await s.app.request(fx.videos[0].video_url)).status).toBe(200);
+
+    // the student watches it: it is pinned to formal in their saved state, and nothing new is requested
+    const card = (await ann.rpc<any>("getPlaylist")).cards[0];
+    await ann.rpc("getVariant", card.video_id);
+    const saved = JSON.parse((s.db.prepare("SELECT json FROM course_state WHERE user_id = ? AND course_id = ?").get(annId, courseId) as { json: string }).json);
+    expect(saved.made_emphasis[card.ku_id]).toBe("formal");
+    expect(s.uploads.syncVideoJobs()).toBe(0);
+  });
+
+  it("hands a student only videos of their emphasis, and a made video stays theirs", async () => {
+    const { s, annId, courseId } = await annNeedingVideos({}, "intuition");
+    await work(s, { kinds: ["video"] });
+    const row = (s.db.prepare("SELECT json FROM course_state WHERE user_id = ? AND course_id = ?").get(annId, courseId) as { json: string });
+    const state = JSON.parse(row.json);
+    const save = (st: object) => s.db.prepare("UPDATE course_state SET json = ? WHERE user_id = ? AND course_id = ?").run(JSON.stringify(st), annId, courseId);
+    const handed = () => s.courses.fixturesFor(annId)!.videos.length;
+    expect(handed()).toBe(2);
+    // the same levels but a check chosen as formal: the intuition videos are not theirs
+    const first = Object.keys(state.sittings).find((k) => k.startsWith("lecture-"))!;
+    save({ ...state, made: {}, sittings: { ...state.sittings, [first]: { ...state.sittings[first], emphasis: "formal" } } });
+    expect(handed()).toBe(0);
+    // once made for them (pinned as intuition) they keep it, whatever the sitting says
+    const kus = Object.keys(state.levels);
+    save({
+      ...state, sittings: { ...state.sittings, [first]: { ...state.sittings[first], emphasis: "formal" } },
+      made: Object.fromEntries(kus.map((k) => [k, state.levels[k].level])), made_emphasis: Object.fromEntries(kus.map((k) => [k, "intuition"])),
+    });
+    expect(handed()).toBe(2);
+  });
+
+  it("refuses a second choice once the check has started, through the server too", async () => {
+    const { ann } = await annNeedingVideos({}, "formal");
+    const first = `lecture-${(await ann.json("/api/courses/mine")).course.lectures[0].n}`;
+    await expect(ann.rpc("setSittingEmphasis", first, "intuition")).rejects.toThrow(/fixed/);
+    expect((await ann.rpc<any>("getSitting", first)).emphasis).toBe("formal");
+  });
+
+  it("reads a job id from before emphasis as balanced, and keeps balanced ids as they were", () => {
+    expect(parseVideoKey("ku-a|2")).toEqual({ kuId: "ku-a", level: 2, emphasis: "balanced" });
+    expect(parseVideoKey("ku-a|3|formal")).toEqual({ kuId: "ku-a", level: 3, emphasis: "formal" });
+    expect(videoKey("ku-a", 2, "balanced")).toBe("ku-a|2");
+    expect(videoKey("ku-a", 2, "intuition")).toBe("ku-a|2|intuition");
+    expect([videoVariant(2), videoVariant(2, "formal")]).toEqual(["L2", "L2-formal"]);
+  });
+
+  it("refuses a media link whose emphasis part is not one of the three", async () => {
+    const s = makeServer();
+    const sig = s.courses.mediaSigner("media:c/ku-a/L2-loud");
+    expect((await s.app.request(`/api/media/c/ku-a/2-loud/video.mp4?${sig}`)).status).toBe(404);
+  });
+});
+
+describe("a database from before the explanation emphasis", () => {
+  it("keeps every video and request, as balanced, under the new key", () => {
+    const path = mkdtempSync(tmpdir() + "/syllabyte-db-") + "/old.db";
+    // the tables as they were (db.ts before plan/explanation-emphasis-plan.md), with one row each
+    const fresh = openDb(path);
+    fresh.exec(`PRAGMA foreign_keys = OFF; DROP TABLE video_requests; DROP TABLE videos;
+      CREATE TABLE video_requests (
+        course_id TEXT NOT NULL REFERENCES courses (id) ON DELETE CASCADE, ku_id TEXT NOT NULL,
+        level INTEGER NOT NULL CHECK (level IN (1, 2, 3)), lecture_n INTEGER NOT NULL, prereq_ids TEXT NOT NULL,
+        first_user_id TEXT NOT NULL REFERENCES users (id), requested_at INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'making', 'ready', 'failed')),
+        PRIMARY KEY (course_id, ku_id, level));
+      CREATE TABLE videos (
+        course_id TEXT NOT NULL REFERENCES courses (id) ON DELETE CASCADE, ku_id TEXT NOT NULL,
+        level INTEGER NOT NULL CHECK (level IN (1, 2, 3)), video_json TEXT NOT NULL, items_json TEXT NOT NULL,
+        flags_json TEXT NOT NULL DEFAULT '[]', made_at INTEGER NOT NULL, PRIMARY KEY (course_id, ku_id, level));
+      INSERT INTO video_requests VALUES ('c1', 'ku-a', 2, 1, '[]', 'u1', 5, 'ready');
+      INSERT INTO videos VALUES ('c1', 'ku-a', 2, '{}', '[]', '[]', 6);`);
+    fresh.close();
+    const db = openDb(path);
+    expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 }); // back on after the rebuild
+    db.exec("PRAGMA foreign_keys = OFF"); // the rows below name no real course
+    expect(db.prepare("SELECT ku_id, level, emphasis, status FROM video_requests").all()).toEqual([{ ku_id: "ku-a", level: 2, emphasis: "balanced", status: "ready" }]);
+    expect(db.prepare("SELECT ku_id, level, emphasis, made_at FROM videos").all()).toEqual([{ ku_id: "ku-a", level: 2, emphasis: "balanced", made_at: 6 }]);
+    // the same KU and level can now be made in another emphasis beside it
+    db.prepare("INSERT INTO videos (course_id, ku_id, level, emphasis, video_json, items_json, made_at) VALUES ('c1', 'ku-a', 2, 'formal', '{}', '[]', 7)").run();
+    expect(db.prepare("SELECT COUNT(*) AS n FROM videos").get()).toEqual({ n: 2 });
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name LIKE '%before_emphasis'").all()).toEqual([]);
+    db.close();
+    // opening it again changes nothing
+    const again = openDb(path);
+    expect(again.prepare("SELECT COUNT(*) AS n FROM videos").get()).toEqual({ n: 2 });
   });
 });

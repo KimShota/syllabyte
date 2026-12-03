@@ -581,14 +581,14 @@ describe("videos students need (U18)", () => {
     await work(s);
     const annId = (s.db.prepare("SELECT id FROM users WHERE email = 'ann@nyu.edu'").get() as { id: string }).id;
     const ku = "ku-selection-bias-explained-b";
-    s.courses.requestVideos(courseId, annId, [{ ku_id: ku, lecture_n: 2, level: 1 }]);
+    s.courses.requestVideos(courseId, annId, [{ ku_id: ku, lecture_n: 2, level: 1, emphasis: "balanced" }]);
     // a later link pass adds a prerequisite from lecture 1
     s.courses.addLinks(courseId, [{ ku_id: ku, prereq_id: "ku-potential-outcomes-intro-a" }]);
     expect(s.courses.fixtures(courseId).course.kus.find((k) => k.id === ku)!.prerequisites).toEqual([
       "ku-selection-bias-explained-a",
       "ku-potential-outcomes-intro-a",
     ]);
-    s.courses.requestVideos(courseId, annId, [{ ku_id: ku, lecture_n: 2, level: 3 }]);
+    s.courses.requestVideos(courseId, annId, [{ ku_id: ku, lecture_n: 2, level: 3, emphasis: "balanced" }]);
     expect(s.courses.videoRequests(courseId).map((r) => [r.level, r.prereq_ids])).toEqual([
       [1, ["ku-selection-bias-explained-a"]],
       [3, ["ku-selection-bias-explained-a"]],

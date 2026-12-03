@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { CourseListItem } from "@syllabyte/core/api/types";
 import { assembleCourse, type DeckResult } from "@syllabyte/core/logic/assemble";
-import { videoRequests, type VideoRequest } from "@syllabyte/core/logic/videoRequests";
-import type { DemoState, Fixtures, Item, ItemTier, Level, MisconceptionClip, MisconceptionRequest, QuestionNeed, Video } from "@syllabyte/core/types";
+import { kuEmphasis, videoRequests, type VideoRequest } from "@syllabyte/core/logic/videoRequests";
+import type { DemoState, Emphasis, Fixtures, Item, ItemTier, Level, MisconceptionClip, MisconceptionRequest, QuestionNeed, SittingState, Video } from "@syllabyte/core/types";
 import type { Db } from "./db";
-import { CLIP_ITEM } from "./uploads";
+import { CLIP_ITEM, videoVariant } from "./uploads";
 
 /**
  * Uploaded courses (plan/slide-uploads-plan.md): reading and writing the course tables, and the course each student's
@@ -241,14 +241,14 @@ export class Courses {
     const kus = new Map(this.fixtures(courseId).course.kus.map((k) => [k.id, k]));
     const firstPrereqs = this.db.prepare("SELECT prereq_ids FROM video_requests WHERE course_id = ? AND ku_id = ? ORDER BY requested_at LIMIT 1");
     const insert = this.db.prepare(
-      "INSERT OR IGNORE INTO video_requests (course_id, ku_id, level, lecture_n, prereq_ids, first_user_id, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT OR IGNORE INTO video_requests (course_id, ku_id, level, emphasis, lecture_n, prereq_ids, first_user_id, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
     let added = 0;
     for (const r of requests) {
       const ku = kus.get(r.ku_id);
       if (!ku) continue;
       const fixed = firstPrereqs.get(courseId, r.ku_id) as { prereq_ids: string } | undefined;
-      added += Number(insert.run(courseId, r.ku_id, r.level, r.lecture_n, fixed?.prereq_ids ?? JSON.stringify(ku.prerequisites), userId, this.now()).changes);
+      added += Number(insert.run(courseId, r.ku_id, r.level, r.emphasis ?? "balanced", r.lecture_n, fixed?.prereq_ids ?? JSON.stringify(ku.prerequisites), userId, this.now()).changes);
     }
     return added;
   }
@@ -292,10 +292,10 @@ export class Courses {
     }
   }
 
-  videoRequests(courseId: string): { ku_id: string; level: number; lecture_n: number; prereq_ids: string[]; status: string }[] {
+  videoRequests(courseId: string): { ku_id: string; level: number; emphasis: Emphasis; lecture_n: number; prereq_ids: string[]; status: string }[] {
     const rows = this.db
-      .prepare("SELECT ku_id, level, lecture_n, prereq_ids, status FROM video_requests WHERE course_id = ? ORDER BY lecture_n, requested_at, ku_id, level")
-      .all(courseId) as { ku_id: string; level: number; lecture_n: number; prereq_ids: string; status: string }[];
+      .prepare("SELECT ku_id, level, emphasis, lecture_n, prereq_ids, status FROM video_requests WHERE course_id = ? ORDER BY lecture_n, requested_at, ku_id, level, emphasis")
+      .all(courseId) as { ku_id: string; level: number; emphasis: Emphasis; lecture_n: number; prereq_ids: string; status: string }[];
     return rows.map((r) => ({ ...r, prereq_ids: JSON.parse(r.prereq_ids) as string[] }));
   }
 
@@ -327,21 +327,23 @@ export class Courses {
 
   /**
    * The course a student's requests run against: theirs, or null for a student without one (they get the demo course).
-   * It carries the videos made for them: per KU the one at the level their video was made at (D15) or, until one was,
-   * the level their answers set, with the questions that video asks. A KU whose video at that level is not made yet has
+   * It carries the videos made for them: per KU the one at the level and emphasis their video was made at (D15) or,
+   * until one was, the level their answers set and the emphasis of the check that set it
+   * (plan/explanation-emphasis-plan.md D4), with the questions that video asks. A KU whose video at that level is not made yet has
    * none, and the app says it is being made.
    */
   fixturesFor(userId: string): Fixtures | null {
     const id = this.courseOf(userId);
     if (!id) return null;
     const fx = this.fixtures(id);
-    const rows = this.db.prepare("SELECT ku_id, level, video_json, items_json FROM videos WHERE course_id = ?").all(id) as {
+    const rows = this.db.prepare("SELECT ku_id, level, emphasis, video_json, items_json FROM videos WHERE course_id = ?").all(id) as {
       ku_id: string;
       level: number;
+      emphasis: Emphasis;
       video_json: string;
       items_json: string;
     }[];
-    const { levels, made, requests } = this.studentLevels(userId);
+    const { levels, made, madeEmphasis, sittings, requests } = this.studentLevels(userId);
     const clips = this.clipsFor(id, requests);
     if (!rows.length) return clips.length ? { ...fx, misconception_clips: clips } : fx;
     const videos: Video[] = [];
@@ -349,8 +351,12 @@ export class Courses {
     for (const r of rows) {
       const want = made[r.ku_id] ?? levels[r.ku_id]?.level;
       if (want !== r.level) continue;
-      const base = `/api/media/${id}/${r.ku_id}/${r.level}`;
-      const sig = this.mediaSigner(`media:${id}/${r.ku_id}/L${r.level}`);
+      const emphasis = made[r.ku_id] !== undefined ? (madeEmphasis[r.ku_id] ?? "balanced") : kuEmphasis(fx.course, sittings, r.ku_id);
+      if (emphasis !== r.emphasis) continue;
+      // L2 for balanced (as before emphasis existed, so old links stay valid), L2-formal otherwise
+      const variant = videoVariant(r.level, r.emphasis);
+      const base = `/api/media/${id}/${r.ku_id}/${variant.slice(1)}`;
+      const sig = this.mediaSigner(`media:${id}/${r.ku_id}/${variant}`);
       const at = (name: string) => `${base}/${name}${sig ? `?${sig}` : ""}`;
       // one video per KU in a student's course, so its id is the KU's (as the demo course's are)
       videos.push({ ...(JSON.parse(r.video_json) as Video), id: r.ku_id, video_url: at("video.mp4"), poster_url: at("poster.jpg"), vtt_url: at("captions.vtt") });
@@ -367,13 +373,25 @@ export class Courses {
     };
   }
 
-  /** The levels a student's answers set, the levels their videos were made at, and their clip requests, from their saved state. */
-  private studentLevels(userId: string): { levels: Record<string, { level: Level }>; made: Record<string, Level>; requests: MisconceptionRequest[] } {
+  /**
+   * The levels a student's answers set, the levels and emphases their videos were made at, their sittings (whose
+   * emphases pick the videos not made yet) and their clip requests, from their saved state.
+   */
+  private studentLevels(userId: string): {
+    levels: Record<string, { level: Level }>;
+    made: Record<string, Level>;
+    madeEmphasis: Record<string, Emphasis>;
+    sittings: Record<string, SittingState>;
+    requests: MisconceptionRequest[];
+  } {
     const courseId = this.courseOf(userId);
     const row = courseId === null ? undefined : (this.db.prepare("SELECT json FROM course_state WHERE user_id = ? AND course_id = ?").get(userId, courseId) as { json: string } | undefined);
-    if (!row) return { levels: {}, made: {}, requests: [] };
+    if (!row) return { levels: {}, made: {}, madeEmphasis: {}, sittings: {}, requests: [] };
     const s = JSON.parse(row.json) as Partial<DemoState>;
-    return { levels: (s.levels ?? {}) as Record<string, { level: Level }>, made: s.made ?? {}, requests: s.misconception_requests ?? [] };
+    return {
+      levels: (s.levels ?? {}) as Record<string, { level: Level }>, made: s.made ?? {}, madeEmphasis: s.made_emphasis ?? {}, sittings: s.sittings ?? {},
+      requests: s.misconception_requests ?? [],
+    };
   }
 
   /** The made clips this student asked for, with links signed for them (only theirs: the course data stays small). */

@@ -218,9 +218,9 @@ CREATE TABLE IF NOT EXISTS questions (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS questions_by_ku ON questions (course_id, ku_id, tier);
--- Videos students need (U18), one per course, KU and level so classmates at the same level share it. prereq_ids: the
--- KU's prerequisites when its first video was requested, which the video keeps (U8). Made by a 'video' job: the
--- worker runs the video pipeline and the result lands in the videos table.
+-- Videos students need (U18), one per course, KU, level and emphasis (plan/explanation-emphasis-plan.md) so classmates
+-- at the same level and emphasis share it. prereq_ids: the KU's prerequisites when its first video was requested, which
+-- the video keeps (U8). Made by a 'video' job: the worker runs the video pipeline and the result lands in the videos table.
 CREATE TABLE IF NOT EXISTS video_requests (
   course_id     TEXT NOT NULL REFERENCES courses (id) ON DELETE CASCADE,
   ku_id         TEXT NOT NULL,
@@ -230,7 +230,8 @@ CREATE TABLE IF NOT EXISTS video_requests (
   first_user_id TEXT NOT NULL REFERENCES users (id),
   requested_at  INTEGER NOT NULL,
   status        TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'making', 'ready', 'failed')),
-  PRIMARY KEY (course_id, ku_id, level)
+  emphasis      TEXT NOT NULL DEFAULT 'balanced' CHECK (emphasis IN ('intuition', 'balanced', 'formal')),
+  PRIMARY KEY (course_id, ku_id, level, emphasis)
 );
 -- Misconception clips students need (plan/engagement-feedback-implementation-plan.md, "Misconception clips"): a
 -- checkpoint question answered wrong with "Certain". One per course, question and wrong option (clip_key "item_id|choice"),
@@ -258,9 +259,10 @@ CREATE TABLE IF NOT EXISTS misconception_clips (
   made_at    INTEGER NOT NULL,
   PRIMARY KEY (course_id, clip_key)
 );
--- A made video, one per course, KU and level. video_json: a core Video without its urls (the server adds them when it
--- hands the course to a student); items_json: the Items it asks (checkpoint, next-session, prove-it). The files
--- (video.mp4, poster.jpg, captions.vtt) are on disk under <files>/videos/<course>/<ku>/L<level>/ (src/uploads.ts).
+-- A made video, one per course, KU, level and emphasis. video_json: a core Video without its urls (the server adds them
+-- when it hands the course to a student); items_json: the Items it asks (checkpoint, next-session, prove-it). The files
+-- (video.mp4, poster.jpg, captions.vtt) are on disk under <files>/videos/<course>/<ku>/L<level>/, or
+-- L<level>-<emphasis>/ for an emphasis other than balanced (src/uploads.ts).
 CREATE TABLE IF NOT EXISTS videos (
   course_id  TEXT NOT NULL REFERENCES courses (id) ON DELETE CASCADE,
   ku_id      TEXT NOT NULL,
@@ -269,7 +271,8 @@ CREATE TABLE IF NOT EXISTS videos (
   items_json TEXT NOT NULL,
   flags_json TEXT NOT NULL DEFAULT '[]',
   made_at    INTEGER NOT NULL,
-  PRIMARY KEY (course_id, ku_id, level)
+  emphasis   TEXT NOT NULL DEFAULT 'balanced' CHECK (emphasis IN ('intuition', 'balanced', 'formal')),
+  PRIMARY KEY (course_id, ku_id, level, emphasis)
 );
 `;
 
@@ -308,6 +311,26 @@ function migrate(db: Db): void {
     } catch (error) {
       db.exec("ROLLBACK TO preview_jobs; RELEASE preview_jobs");
       throw error;
+    }
+  }
+  // the explanation emphasis (plan/explanation-emphasis-plan.md D5) joins the key of a video and its request; a primary
+  // key can't be altered, so each table is rebuilt. Every video made before is balanced: that is what it was made as.
+  // (SQLite's way to rebuild a table: foreign keys off while the rows are copied, so they are copied as they are)
+  for (const table of ["video_requests", "videos"]) {
+    if (!tables.has(table) || columns(db, table).includes("emphasis")) continue;
+    const old = columns(db, table).join(", ");
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.exec(`SAVEPOINT emphasis_${table}`);
+    try {
+      db.exec(`ALTER TABLE ${table} RENAME TO ${table}_before_emphasis`);
+      const start = SCHEMA.indexOf(`CREATE TABLE IF NOT EXISTS ${table} (`);
+      db.exec(SCHEMA.slice(start, SCHEMA.indexOf(");", start) + 2));
+      db.exec(`INSERT INTO ${table} (${old}) SELECT ${old} FROM ${table}_before_emphasis; DROP TABLE ${table}_before_emphasis; RELEASE emphasis_${table};`);
+    } catch (error) {
+      db.exec(`ROLLBACK TO emphasis_${table}; RELEASE emphasis_${table}`);
+      throw error;
+    } finally {
+      db.exec("PRAGMA foreign_keys = ON");
     }
   }
 }
