@@ -133,7 +133,7 @@ def main() -> None:
              "Same-slide pairs before -> after | Two objectives? | Flags | Cost |", "|" + "---|" * 11]
     for s in rows:
         per = s["after"] / s["content_slides"] if s["content_slides"] else 0
-        lines.append(f"| {s['lecture']} | {s['slides']} ({s['content_slides']}) | {s['before']} | {s['candidates']} | "
+        lines.append(f"| {s['name']}: {s['lecture']} | {s['slides']} ({s['content_slides']}) | {s['before']} | {s['candidates']} | "
                      f"{s['after']} | {per:.2f} | {s['coverage']}% | {len(s['same_slides_before'])} -> "
                      f"{len(s['same_slides_after'])} | {len(s['two_objectives'])} | {len(s['flags'])} | ${s['cost_usd']} |")
     (root / "report.md").write_text("# Lecture plan: before and after\n\n" + "\n".join(lines) + "\n\nPer lecture: "

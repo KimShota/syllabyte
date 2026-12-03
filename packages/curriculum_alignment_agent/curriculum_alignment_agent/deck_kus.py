@@ -97,6 +97,15 @@ def extract_deck_kus(
         schema=UploadKUList, content=content, system=UPLOAD_SYSTEM, stage="extract_kus", model=model,
         max_tokens=32000, manifest=manifest,
     )
+    if why := degenerate(out.knowledge_units, deck):
+        # once in ten QuickSort runs the call returned one unit with no slides (runs/lecture-plan, 2026-12-03)
+        print(f"[extract_kus] {deck.name}: {why}; asking once more", file=sys.stderr, flush=True)
+        again = structured(
+            schema=UploadKUList, content=content, system=UPLOAD_SYSTEM, stage="extract_kus_retry", model=model,
+            max_tokens=32000, manifest=manifest,
+        )
+        if not degenerate(again.knowledge_units, deck) or len(again.knowledge_units) > len(out.knowledge_units):
+            out = again
     kus = check_kus(out.knowledge_units, deck, manifest=manifest)
     kus, record = plan_lecture(
         kus, deck, course_name=course_name, syllabus_text=syllabus_text, lecture_n=lecture_n,
@@ -109,6 +118,16 @@ def extract_deck_kus(
     if plan_record is not None:
         plan_record.update(record)
     return clean_deck_kus(kus, deck, {k.id for k in earlier}, taken_ids)
+
+
+def degenerate(kus: list[UploadKU], deck: SlideDeck) -> str:
+    """Why an extraction answer is not usable as it stands ("" when it is): a unit citing no slide breaks the grounding
+    contract, and fewer than one unit per 15 slides means the answer stopped early."""
+    if any(not k.source_refs for k in kus):
+        return "a unit cites no slide"
+    if len(kus) * 15 < len(deck.slides):
+        return f"{len(kus)} units for {len(deck.slides)} slides"
+    return ""
 
 
 class KuCheck(BaseModel):

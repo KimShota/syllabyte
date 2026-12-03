@@ -376,3 +376,19 @@ def test_the_picture_plan_sees_the_objective_and_old_units_keep_their_cache_keys
     assert picture_plan._key(NEW) != picture_plan._key(OLD)
     assert picture_plan._scope(OLD) == ""
     assert "leave out (other videos show these): the MGF proof" in picture_plan._scope(NEW)
+
+
+def test_a_degenerate_extraction_is_asked_for_once_more(monkeypatch):
+    from curriculum_alignment_agent import deck_kus
+
+    big = SlideDeck(name="ch9", source_path="ch9.txt", slides=[Slide(deck_name="ch9", slide_number=n, text="p") for n in range(1, 41)])
+    bad = UploadKUList(knowledge_units=[CANDS[0].model_copy(update={"source_refs": []})])
+    good = UploadKUList(knowledge_units=[cand(f"ku-{i}", [i]) for i in (1, 10, 20)])
+    answers = iter([bad, good])
+    monkeypatch.setattr(deck_kus, "structured", lambda **kw: next(answers))
+    monkeypatch.setattr(deck_kus, "check_kus", lambda kus, deck, **kw: kus)
+    out = deck_kus.extract_deck_kus(course_name="C", syllabus_text="S", lecture_n=1, lecture_title="L", deck=big,
+                                    earlier=[], taken_ids=set())
+    assert [k.id for k in out] == ["ku-1", "ku-10", "ku-20"]
+    assert deck_kus.degenerate(good.knowledge_units, big) == ""
+    assert deck_kus.degenerate(good.knowledge_units[:2], big) == "2 units for 40 slides"
