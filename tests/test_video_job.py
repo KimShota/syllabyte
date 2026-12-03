@@ -103,7 +103,16 @@ def test_the_job_runs_the_pipeline_on_the_kus_slides_at_its_level(job):
     _, _, calls = job()
     # skip_critic: the critique would only be recorded, in a work folder the worker deletes
     assert calls == [{"ku": "ku-bst-insert", "deck": ["deck-1"], "level": 2, "prereq_titles": ["Binary search trees"], "style": "dialogue",
-                      "visuals": "templates", "skip_critic": True}]
+                      "visuals": "templates", "skip_critic": True, "emphasis": "balanced"}]
+
+
+def test_the_job_makes_the_video_in_the_emphasis_the_server_asks_for(job, tmp_path):
+    # plan/explanation-emphasis-plan.md: a job queued before emphasis existed has none, and is balanced
+    _, _, calls = job(payload={**PAYLOAD, "emphasis": "formal"})
+    assert calls[0]["emphasis"] == "formal"
+    assert (tmp_path / "work" / "ku-bst-insert-L2-formal" / "final.mp4").exists()
+    _, _, calls = job(payload={k: v for k, v in PAYLOAD.items() if k != "emphasis"})
+    assert calls[0]["emphasis"] == "balanced" and (tmp_path / "work" / "ku-bst-insert-L2" / "final.mp4").exists()
 
 
 def test_it_sends_the_three_files_the_server_keeps(job):

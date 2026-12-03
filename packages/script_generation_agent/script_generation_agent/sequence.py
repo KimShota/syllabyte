@@ -32,7 +32,7 @@ snapshot-led beats (snapshot_beats.py) the build lines between are one per snaps
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 PARTS = ("prepare", "initiate", "deliver_1", "deliver_2", "end")
 PHASES = {"prepare": "prepare", "initiate": "initiate", "deliver_1": "deliver", "deliver_2": "deliver", "end": "end"}
@@ -91,11 +91,12 @@ class Sequence:
     language: str = ""  # how the lines talk at this level
     check: str = ""  # what the video's quick-check question asks
     critique: str = ""  # what the critic judges this sequence by
+    emphasis: str = "balanced"  # what the viewer asked it to stress (EMPHASES; with_emphasis)
 
     @property
     def name(self) -> str:
         move = {1: "build", 2: "refute" if self.refute else "refine", 3: "compare" if self.compare else "challenge"}
-        return f"L{self.level}-{self.kind}-{move[self.level]}"
+        return f"L{self.level}-{self.kind}-{move[self.level]}" + ("" if self.emphasis == "balanced" else f"+{self.emphasis}")
 
     def wrong_at(self) -> set[tuple[str, int]]:
         """(part, snapshot index) of every wrong-idea snapshot the program must draw."""
@@ -112,6 +113,9 @@ class Sequence:
         if not self.refute:
             lines.append(f"  - No line states a wrong idea with confidence (no misconception beat): {peer}'s "
                          "questions and partial answers are what the explanation answers.")
+        if self.emphasis != "balanced":
+            lines.append("  -" + _EMPHASIS_LANGUAGE[self.emphasis] + " Same length target as any video: the "
+                         "emphasis moves time between the parts, and the KU's essential result is always stated.")
         return "\n".join(lines) + "\n"
 
 
@@ -517,9 +521,10 @@ def _critique(level: int, refute: bool, compare: bool) -> str:
     )
 
 
-def choose(level: int, ku=None, *, has_prereqs: bool = False) -> Sequence:
+def choose(level: int, ku=None, *, has_prereqs: bool = False, emphasis: str = "balanced") -> Sequence:
     """The sequence for a viewer at `level` (1-3) on `ku` (a models.KnowledgeUnit, or None for the defaults: a
-    concept, its misconception left to the writer, nothing to compare with). The rules are the module docstring's."""
+    concept, its misconception left to the writer, nothing to compare with), stressing `emphasis` (with_emphasis).
+    The rules are the module docstring's."""
     if level not in (1, 2, 3):
         raise ValueError(f"level must be 1, 2 or 3, not {level!r}")
     kind = getattr(ku, "kind", None) or "concept"
@@ -542,8 +547,110 @@ def choose(level: int, ku=None, *, has_prereqs: bool = False) -> Sequence:
         parts = _parts_l2(kind, refute, misconception or None)
     else:
         parts = _parts_l3(kind, refute, misconception or None, alternative)
-    return Sequence(level=level, kind=kind, refute=refute, compare=compare, parts=parts, reason="; ".join(why),
-                    language=LANGUAGE[level], check=CHECK[level], critique=_critique(level, refute, compare))
+    seq = Sequence(level=level, kind=kind, refute=refute, compare=compare, parts=parts, reason="; ".join(why),
+                   language=LANGUAGE[level], check=CHECK[level], critique=_critique(level, refute, compare))
+    return with_emphasis(seq, emphasis)
+
+
+# --------------------------------------------------------------------------
+# The viewer's explanation emphasis (plan/explanation-emphasis-plan.md D6)
+# --------------------------------------------------------------------------
+#
+# Before a lecture's check the student picks how its videos explain things. The level still picks the moves; the
+# emphasis shifts time between them and changes how they are said. It never adds a part, never drops the KU's
+# essential result, and keeps the length target (~120 s; up to ~150 s only for content the KU needs: storyboard_plan
+# LENGTH_TARGET_WORDS / LENGTH_MAX_WORDS). Balanced is the sequence exactly as before emphasis existed.
+
+EMPHASES = ("intuition", "balanced", "formal")
+
+# A part's (brief, program, extra snapshots) addition, per emphasis. The briefs reach the planner and the writer; the
+# programs reach the picture planner; the extra snapshot widens the part's band (and `fill` for planned beats).
+_EMPHASIS_PARTS: dict[str, dict[str, tuple[str, str, int]]] = {
+    "intuition": {
+        "initiate": (
+            "MORE INTUITION (the viewer asked for it): a concrete case, picture or analogy carries the idea before "
+            "any symbol; the symbol, if any, comes after and is tied to the picture.",
+            "Give the intuition one more snapshot: the concrete case or analogy drawn, before any notation.",
+            1),
+        "deliver_1": (
+            "MORE INTUITION: say why the idea works in pictures and plain words first; state the formal rule once, "
+            "briefly, and tie each of its symbols to the picture.",
+            "One more snapshot for the picture behind the rule, before the rule is written.",
+            1),
+        "deliver_2": (
+            "MORE INTUITION: the worked example still states the KU's essential equation or step; each step is said "
+            "first in words and tied to what the picture shows, with only the symbols the idea needs, and routine "
+            "algebra is said in one line, not worked.",
+            "Keep the essential equation or step on screen; show what each kept step does to the picture.",
+            0),
+    },
+    "formal": {
+        "deliver_1": (
+            "MORE FORMAL DETAIL (the viewer asked for it): state the definition or rule precisely, with the course's "
+            "notation and its conditions (when it holds, what each symbol ranges over); name a condition that, if "
+            "dropped, breaks it.",
+            "The definition or rule written in the course's notation, with its conditions beside it.",
+            0),
+        "deliver_2": (
+            "MORE FORMAL DETAIL: show every intermediate step of the worked example with the reason it is allowed "
+            "(the rule or condition used); for code, trace the state step by step and name the invariant and the "
+            "cost. No step is skipped as obvious.",
+            "One more snapshot so each intermediate step gets its own, with the rule that allows it.",
+            1),
+    },
+}
+
+# Level 3's worked reasoning is concise by design (2-3 key steps): formal detail justifies each step there rather
+# than adding steps.
+_EMPHASIS_L3 = {
+    ("formal", "deliver_2"): (
+        "MORE FORMAL DETAIL: each step of the reasoning names the rule or condition that allows it, in the course's "
+        "notation; for code, the invariant and the cost. Still concise: the key steps only, each one justified.",
+        "Each key step with the rule that allows it written beside it.",
+        0),
+}
+
+_EMPHASIS_LANGUAGE = {
+    "intuition": " The viewer asked for MORE INTUITION: plain words and pictures first, every symbol introduced only "
+                 "after the idea it names is clear, and an everyday analogy where one fits.",
+    "formal": " The viewer asked for MORE FORMAL DETAIL: the course's notation, used precisely and named once; "
+              "conditions stated, not implied; each step says which rule allows it.",
+}
+
+_EMPHASIS_CRITIQUE = {
+    "intuition": "The viewer asked for MORE INTUITION: the idea is carried by a concrete case, picture or analogy "
+                 "before any symbol, and symbols are tied to the picture. The KU's essential result (its key equation "
+                 "or step) must still be stated: leaving it out is a fault, however clear the intuition.",
+    "formal": "The viewer asked for MORE FORMAL DETAIL: the definition or rule stated precisely with its conditions, "
+              "and every intermediate step shown with the rule that allows it (for code: a trace, the invariant, the "
+              "cost). Skipping a step as obvious is a fault. The intuition still comes first, briefly.",
+}
+
+LENGTH_RUBRIC = ("Length: about two minutes (about 290 words) is the target; up to about 150 seconds (about 360 "
+                 "words) is right only when the extra lines carry content the KU needs at this level and emphasis "
+                 "(a step, a condition, a trace). Extra lines that repeat, banter or recap are padding: a fault.")
+
+
+def with_emphasis(seq: Sequence, emphasis: str) -> Sequence:
+    """`seq` adjusted for the viewer's explanation emphasis. Balanced hands back `seq` itself, unchanged."""
+    if emphasis not in EMPHASES:
+        raise ValueError(f"emphasis must be one of {', '.join(EMPHASES)}, not {emphasis!r}")
+    if emphasis == "balanced":
+        return seq
+    parts = dict(seq.parts)
+    for name, change in _EMPHASIS_PARTS[emphasis].items():
+        brief, program, extra = _EMPHASIS_L3.get((emphasis, name), change) if seq.level == 3 else change
+        part = parts[name]
+        parts[name] = replace(
+            part,
+            brief=f"{part.brief} {_esc(brief)}",
+            program=f"{part.program} {_esc(program)}".strip(),
+            band=(part.band[0], part.band[1] + extra),
+            fill=part.fill + extra,
+        )
+    return replace(seq, parts=parts, emphasis=emphasis, reason=f"{seq.reason}; the viewer asked for {emphasis}",
+                   language=seq.language + _EMPHASIS_LANGUAGE[emphasis],
+                   critique=f"{seq.critique}. {_EMPHASIS_CRITIQUE[emphasis]} {LENGTH_RUBRIC}")
 
 
 def as_sequence(seq_or_level, has_prereqs: bool = False) -> Sequence:
@@ -598,5 +705,5 @@ def planned_lines(part: Part) -> list[Slot]:
     return [slot for slot, _ in part_lines(snaps, part)]
 
 
-__all__ = ["BUILD", "LAST_BUILD", "LEVEL_NAMES", "PARTS", "PHASES", "Part", "Sequence", "Slot", "as_sequence",
-           "choose", "part_lines", "planned_lines"]
+__all__ = ["BUILD", "EMPHASES", "LAST_BUILD", "LENGTH_RUBRIC", "LEVEL_NAMES", "PARTS", "PHASES", "Part", "Sequence",
+           "Slot", "as_sequence", "choose", "part_lines", "planned_lines", "with_emphasis"]

@@ -32,7 +32,7 @@ def lines_board(plan, ex=TABLE, prefix=""):
     return storyboard_plan.lines_model(plan).model_validate(data)
 
 
-def _run(monkeypatch, answers):
+def _run(monkeypatch, answers, **kw_write):
     seen = []
 
     def fake(**kw):
@@ -45,7 +45,8 @@ def _run(monkeypatch, answers):
     monkeypatch.setattr("script_generation_agent.script_writer.gather_source_material", lambda c, k: ("slides", []))
     monkeypatch.setenv("SYLLABYTE_STORYBOARD", "plan")
     ready = []
-    script = storyboard.write_storyboard(KU, None, level=2, picture=PICTURE, example=None, on_lines_ready=ready.append)
+    script = storyboard.write_storyboard(KU, None, level=2, picture=PICTURE, example=None, on_lines_ready=ready.append,
+                                         **kw_write)
     return script, seen, ready
 
 
@@ -182,3 +183,92 @@ def test_the_long_first_lines_are_kept_when_the_shorter_ones_fail_another_check(
     })
     assert len([s for s, _, _ in seen if s == "storyboard_write_l2"]) == 2
     assert script.word_count > storyboard_plan.LENGTH_CAP_WORDS and "word word" not in script.segments[2].beats[0].narration
+
+
+# ---- the length rule for every emphasis (plan/explanation-emphasis-plan.md D8) -------------------------------------
+# The test lines run 182 words plain and 302 with PAD, so the target and the most are set around them.
+
+
+def _bands(monkeypatch, target, most):
+    monkeypatch.setattr(storyboard_plan, "LENGTH_TARGET_WORDS", target)
+    monkeypatch.setattr(storyboard_plan, "LENGTH_MAX_WORDS", most)
+
+
+def _writes(seen):
+    return [t for s, t, _ in seen if s == "storyboard_write_l2"]
+
+
+def test_a_rewrite_past_the_target_but_within_the_most_is_kept_and_recorded(monkeypatch):
+    monkeypatch.setenv("SYLLABYTE_PICTURES", "templates")
+    _bands(monkeypatch, 200, 320)
+    plan = storyboard.skeleton(2)
+    script, seen, _ = _run(monkeypatch, {
+        "storyboard_plan": plan_board(plan),
+        "storyboard_write": [lines_board(plan, prefix=PAD), lines_board(plan, prefix=PAD)],
+        "storyboard_lines": storyboard._LineFixes(fixes=[]),
+    })
+    writes = _writes(seen)
+    assert len(writes) == 2  # no trim: within the most
+    assert "aim for 200; go past it, up to 320, only for content this KU needs" in writes[1]
+    assert "never for repetition, banter or a longer recap" in writes[1]
+    assert 200 < script.word_count <= 320
+    assert script.sequence["length"] == "over_target" and script.sequence["words"] == script.word_count
+
+
+def test_a_rewrite_past_the_most_is_trimmed_once(monkeypatch):
+    monkeypatch.setenv("SYLLABYTE_PICTURES", "templates")
+    _bands(monkeypatch, 200, 280)
+    plan = storyboard.skeleton(2)
+    script, seen, _ = _run(monkeypatch, {
+        "storyboard_plan": plan_board(plan),
+        "storyboard_write": [lines_board(plan, prefix=PAD), lines_board(plan, prefix=PAD), lines_board(plan)],
+        "storyboard_lines": storyboard._LineFixes(fixes=[]),
+    })
+    writes = _writes(seen)
+    assert len(writes) == 3 and "more than the 280 a video may have at most" in writes[2]
+    assert script.word_count <= 200 and script.sequence["length"] == "target"
+
+
+def test_a_trim_that_fails_another_check_keeps_the_long_rewrite_flagged(monkeypatch):
+    monkeypatch.setenv("SYLLABYTE_PICTURES", "templates")
+    _bands(monkeypatch, 200, 280)
+    plan = storyboard.skeleton(2)
+    broken = lines_board(plan)
+    broken.deliver_1.b1_explainer_feedback.narration = "word " * 60
+    script, seen, _ = _run(monkeypatch, {
+        "storyboard_plan": plan_board(plan),
+        "storyboard_write": [lines_board(plan, prefix=PAD), lines_board(plan, prefix=PAD), broken],
+        "storyboard_lines": storyboard._LineFixes(fixes=[]),
+    })
+    assert len(_writes(seen)) == 3
+    assert script.word_count > 280 and script.sequence["length"] == "over_max"
+    assert "word word" not in script.segments[2].beats[0].narration
+
+
+def test_lines_within_the_target_are_written_once_and_say_so(monkeypatch):
+    monkeypatch.setenv("SYLLABYTE_PICTURES", "templates")
+    plan = storyboard.skeleton(2)
+    script, seen, _ = _run(monkeypatch, {
+        "storyboard_plan": plan_board(plan),
+        "storyboard_write": [lines_board(plan)],
+        "storyboard_lines": storyboard._LineFixes(fixes=[]),
+    })
+    assert len(_writes(seen)) == 1
+    assert script.sequence == {"name": script.sequence["name"], "reason": script.sequence["reason"], "emphasis": "balanced",
+                               "words": script.word_count, "length": "target"}
+
+
+def test_the_emphasis_reaches_the_planner_and_the_writer_and_names_the_sequence(monkeypatch):
+    # formal adds no planned beat at Level 2 (its parts have fixed lines there), so the example board still fits;
+    # what each emphasis changes in the parts is tests/test_sequence.py's
+    monkeypatch.setenv("SYLLABYTE_PICTURES", "templates")
+    monkeypatch.setenv("SYLLABYTE_BEATS", "planned")
+    plan = storyboard.skeleton(2)
+    script, seen, _ = _run(monkeypatch, {
+        "storyboard_plan": plan_board(plan),
+        "storyboard_write": [lines_board(plan)],
+        "storyboard_lines": storyboard._LineFixes(fixes=[]),
+    }, emphasis="formal")
+    systems = {s: system for s, _, system in seen}
+    assert "MORE FORMAL DETAIL" in systems["storyboard_plan_l2"] and "MORE FORMAL DETAIL" in systems["storyboard_write_l2"]
+    assert script.sequence["emphasis"] == "formal" and script.sequence["name"].endswith("+formal")

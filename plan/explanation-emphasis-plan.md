@@ -78,8 +78,10 @@ most recently started sitting in the course.
 - Classmates share a video only at the same level and emphasis. Most courses have one student, so cost barely changes.
 
 ### D6. Pipeline
-- `videoPayload` adds `emphasis`. `run_video_job` passes it to `make_video(..., emphasis=...)`; the work dir and the
-  local cache key (`video_jobs.video_key`) include it only when not balanced, so existing caches stay valid.
+- `videoPayload` adds `emphasis`. `run_video_job` passes it to `make_video(..., emphasis=...)`
+  -> `write_storyboard` -> `write_storyboard_planned` -> `sequence.choose`; the critic gets it too. The work dir
+  includes it only when not balanced. The local CLI (`scripts/video_jobs.py`, `video_jobs.video_key`) makes balanced
+  videos only and is unchanged.
 - `sequence.choose(level, ku, emphasis="balanced")`: balanced returns today's Sequence unchanged. The others adjust it:
 
   | | More intuition | More formal detail |
@@ -93,6 +95,8 @@ most recently started sitting in the course.
 - `Sequence.name` gets the suffix (`L2-concept-refute+formal`), so records and reports show it.
 - The critic is told the emphasis and checks two things: the emphasis shows, and the essential result (the KU's key
   equation or step) is still stated. A video that drops it fails the critique like any other content error.
+  App video jobs skip the critic (cost, finalize-app 2bf219a6), so this runs in benchmarks and test runs only; in
+  the app the length is recorded by word count (D8).
 - Per-video records (`<work-dir>/records`) and `scripts/video_records.py` show emphasis.
 
 ### D8. Length: target ~120 s, up to ~150 s when the content needs it (user, 2026-12-03, all three emphases)
@@ -107,8 +111,10 @@ Videos run at about 2.4 spoken words a second (runs/seq-prob: 320-366 words gave
     banter or a longer recap. The rewrite is kept if <= 360.
   - Rewrite still over 360: one trim pass at the hard cap of 360 (it names the longest lines, as `too_long` does).
     If that still fails, the video is kept and flagged (a failed video costs more than a long one).
-- The critic judges the length: over 290 words, it says whether the extra lines carry needed content or padding; a
-  "padding" verdict is a flag in the per-video record (not a re-run), so the benchmark shows how often it happens.
+- The critic's rubric (benchmarks and test runs; app jobs skip the critic) says over 290 words is right only for
+  needed content and calls repetition, banter or recap padding: a fault in its score, not a re-run.
+- `script.sequence` records `emphasis`, `words` and `length` ("target", "over_target", "over_max":
+  storyboard_plan.length_verdict).
 - Per-video records show word count, seconds, and whether it went past the target, by emphasis. If formal videos
   often run long, that is the evidence to revisit the target.
 - This also adds a ceiling for balanced videos, which had none. That is the only change to balanced videos.

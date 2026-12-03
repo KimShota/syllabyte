@@ -236,9 +236,10 @@ class TemplatedDialogueSegment(DialogueSegment):
 class TemplatedDialogueScript(DialogueScript):
     segments: list[TemplatedDialogueSegment]
     visuals: Literal["templates"]
-    # the instructional sequence it was written to (script_generation_agent/sequence.py): {"name", "reason"}; empty
-    # for scripts written before sequences existed
-    sequence: dict[str, str] = Field(default_factory=dict)
+    # the instructional sequence it was written to (script_generation_agent/sequence.py): {"name", "reason"}, and since
+    # the explanation emphasis {"emphasis", "words", "length"} (storyboard_plan.length_verdict); empty for scripts
+    # written before sequences existed
+    sequence: dict[str, str | int] = Field(default_factory=dict)
 
 
 def load_script(json_text: str) -> Script:

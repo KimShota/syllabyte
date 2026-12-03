@@ -190,6 +190,7 @@ class JobRecorder:
         facts = self._video_facts(work)
         record = {
             "job_id": self.job_id, "kind": self.kind, "status": status, "ku_id": ku, "level": level,
+            "emphasis": self.payload.get("emphasis") or "balanced",
             "lecture_n": self.payload.get("lecture_n"), "course": self.payload.get("course_name"),
             "started": datetime.fromtimestamp(self.started).isoformat(timespec="seconds"),
             "ended": datetime.fromtimestamp(ended).isoformat(timespec="seconds"),
@@ -214,9 +215,10 @@ class JobRecorder:
         }
         (folder / "record.json").write_text(json.dumps(record, indent=2, default=str))
         (folder / "log.txt").write_text("".join(f"{t - self.started:9.2f}s {stream} | {line}\n" for t, stream, line in lines))
-        summary = {k: record[k] for k in ("started", "kind", "status", "ku_id", "level", "wall_seconds", "cost_usd", "llm_calls", "llm_seconds")}
+        summary = {k: record[k] for k in ("started", "kind", "status", "ku_id", "level", "emphasis", "wall_seconds", "cost_usd", "llm_calls", "llm_seconds")}
         summary.update(redraws=max(0, len(record["programs"]["attempts"]) - 1), errors=len(self.errors),
-                       video_seconds=facts.get("duration_s"), record=folder.name)
+                       video_seconds=facts.get("duration_s"), words=facts.get("words"), length=facts.get("length"),
+                       record=folder.name)
         with self._lock, (self.records_dir / "index.jsonl").open("a") as f:
             f.write(json.dumps(summary) + "\n")
         return folder
@@ -257,6 +259,8 @@ class JobRecorder:
                 facts.update(title=script.get("title"), segments=len(segs), beats=len(beats),
                              words=sum(len(str(b.get("narration", "")).split()) for b in beats),
                              phases=[s.get("phase") for s in segs])
+                seq = script.get("sequence") or {}
+                facts.update(sequence=seq.get("name"), length=seq.get("length"))  # storyboard_plan.length_verdict
             except (ValueError, OSError):
                 pass
         return facts

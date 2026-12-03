@@ -65,7 +65,8 @@ def run_video_job(
     critic_model: str | None = None, manifest: RunManifest | None = None, log: Log = print,
     make_video: Callable[..., Path | None] | None = None, focus: str | None = None, dir_name: str | None = None,
 ) -> dict:
-    """payload (apps/server/src/uploads.ts videoPayload): deck_id, ku (an UploadKU dict), level, lecture_n, topic_id,
+    """payload (apps/server/src/uploads.ts videoPayload): deck_id, ku (an UploadKU dict), level, emphasis (intuition,
+    balanced or formal; missing = balanced: plan/explanation-emphasis-plan.md), lecture_n, topic_id,
     short_title, course_name, syllabus_text, prereqs ({id, title, short_title} in the order the KU had at its first
     request). `deck`: the KU's deck, rendered. `upload(name, path)` sends one of FILES to the server. Returns the
     result the server stores: {video, items, flags, cost_usd}."""
@@ -73,7 +74,8 @@ def run_video_job(
     critic_model = critic_model or model
     ku = UploadKU.model_validate(payload["ku"])
     level, prereqs = int(payload["level"]), payload.get("prereqs", [])
-    ku_dir = Path(work_dir) / (dir_name or f"{ku.id}-L{level}")
+    emphasis = payload.get("emphasis") or "balanced"
+    ku_dir = Path(work_dir) / (dir_name or f"{ku.id}-L{level}" + ("" if emphasis == "balanced" else f"-{emphasis}"))
     ku_dir.mkdir(parents=True, exist_ok=True)
 
     corpus = CourseCorpus(course_name=payload["course_name"], syllabus_path="", syllabus_text=payload.get("syllabus_text", ""), decks=[deck])
@@ -112,14 +114,14 @@ def run_video_job(
         early.append(pool.submit(write_gen, path))
         early_terms.append(pool.submit(write_terms, path))
 
-    log(f"video {ku.id} at level {level}: making it")
+    log(f"video {ku.id} at level {level}" + ("" if emphasis == "balanced" else f", {emphasis}") + ": making it")
     try:
         # skip_critic: the storyboard's critique changes nothing in the video (it is only recorded), and here its record
         # would land in a work folder the worker deletes, so it was about a seventh of each video's cost for nothing.
         # The benchmarks (scripts/visual_benchmark.py) judge videos with their own judge.
         final = make_video(
             ku, corpus, ku_dir, manifest=manifest, level=level, prereq_titles=[p["title"] for p in prereqs], style="dialogue",
-            visuals="templates", skip_critic=True, on_script=on_script,
+            visuals="templates", skip_critic=True, on_script=on_script, emphasis=emphasis,
             **({"focus": focus} if focus else {}),
         )
         if final is None:

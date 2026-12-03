@@ -132,3 +132,76 @@ def test_a_beginners_worked_example_uses_the_idea_on_numbers_not_a_proof():
         assert "proof" in text and "numbers" in text
     assert "never a proof" in level_brief(seq, "", explainer="Peter", peer="Stewie")
     assert "never a proof" not in choose(2, KUS["concept-wrong"]).brief()  # Levels 2-3 may reason it through
+
+
+# ---- the viewer's explanation emphasis (plan/explanation-emphasis-plan.md D6) --------------------------------------
+
+EMPHASIS_CASES = list(itertools.product((1, 2, 3), KUS, ("intuition", "formal")))
+
+
+@pytest.mark.parametrize("level,ku", CASES)
+def test_balanced_is_the_sequence_as_it_was(level, ku):
+    plain = choose(level, KUS[ku])
+    assert choose(level, KUS[ku], emphasis="balanced") == plain and plain.emphasis == "balanced"
+    assert "MORE INTUITION" not in plain.brief() and "MORE FORMAL" not in plain.brief() and "Length:" not in plain.critique
+
+
+@pytest.mark.parametrize("level,ku,emphasis", EMPHASIS_CASES)
+def test_an_emphasis_keeps_the_sequences_shape(level, ku, emphasis):
+    seq = choose(level, KUS[ku], emphasis=emphasis)
+    plain = choose(level, KUS[ku])
+    assert seq.name == f"{plain.name}+{emphasis}" and seq.reason.endswith(f"the viewer asked for {emphasis}")
+    assert (seq.refute, seq.compare, seq.wrong_at()) == (plain.refute, plain.compare, plain.wrong_at())
+    for has_prereqs in (False, True):
+        plan = storyboard.skeleton(choose(level, KUS[ku], has_prereqs=has_prereqs, emphasis=emphasis), has_prereqs=has_prereqs)
+        assert [sp.key for sp in plan] == list(PARTS)
+        assert (plan[0].beats[0].speaker, plan[0].beats[0].step) == ("explainer", "objective")
+        assert [(b.speaker, b.step) for b in plan[-1].beats] == [("peer", "check"), ("explainer", "check")]
+        assert sum(b.step == "predict" for sp in plan for b in sp.beats) == 1
+        # still about two minutes: the emphasis moves time between parts, at most a beat more
+        assert 150 <= sum(b.words[0] + b.words[1] for sp in plan for b in sp.beats) / 2 <= 250
+
+
+@pytest.mark.parametrize("level,ku,emphasis", EMPHASIS_CASES)
+def test_an_emphasis_program_at_the_bottom_of_each_band_still_passes(level, ku, emphasis):
+    seq = choose(level, KUS[ku], emphasis=emphasis)
+    snaps, k = [], 0
+    for p in PARTS:
+        for i in range(seq.parts[p].band[0]):
+            snaps.append({"name": f"s{k}", "caption": "c", "part": p, "wrong": (p, i) in seq.wrong_at(), "views": {}})
+            k += 1
+    assert sb.band_problems(snaps, seq) == []
+    _, shown, log = sb.build_beats(snaps, seq)
+    assert log == [] and [n for seg in shown for n in seg if n] == [s["name"] for s in snaps]
+
+
+@pytest.mark.parametrize("level,ku,emphasis", EMPHASIS_CASES)
+def test_an_emphasis_reaches_every_prompt_and_the_critic(level, ku, emphasis):
+    seq = choose(level, KUS[ku], emphasis=emphasis)
+    said = {"intuition": "MORE INTUITION", "formal": "MORE FORMAL DETAIL"}[emphasis]
+    text = seq.brief(explainer="Peter", peer="Stewie") + level_brief(seq, "", explainer="Peter", peer="Stewie")
+    assert said in text and "{" not in text.replace("{the}", "")
+    assert said in sb.program_system_prompt(seq, [], explainer="Peter", peer="Stewie")
+    assert said in seq.critique
+    assert ("essential result" if emphasis == "intuition" else "Skipping a step") in seq.critique
+    assert "Length: about two minutes" in seq.critique and "padding" in seq.critique
+
+
+def test_intuition_widens_the_intuition_and_formal_the_worked_steps():
+    plain, intuition, formal = (choose(2, KUS["concept-wrong"], emphasis=e) for e in ("balanced", "intuition", "formal"))
+    assert intuition.parts["initiate"].band[1] == plain.parts["initiate"].band[1] + 1
+    assert intuition.parts["deliver_2"].band == plain.parts["deliver_2"].band
+    assert formal.parts["deliver_2"].band[1] == plain.parts["deliver_2"].band[1] + 1
+    assert formal.parts["initiate"] == plain.parts["initiate"] and formal.parts["end"] == plain.parts["end"]
+    assert "essential equation or step" in intuition.parts["deliver_2"].brief
+
+
+def test_formal_detail_at_level_three_justifies_steps_rather_than_adding_them():
+    plain, formal = choose(3, KUS["concept-wrong"]), choose(3, KUS["concept-wrong"], emphasis="formal")
+    assert formal.parts["deliver_2"].band == plain.parts["deliver_2"].band
+    assert "Still concise" in formal.parts["deliver_2"].brief and "No step is skipped" not in formal.parts["deliver_2"].brief
+
+
+def test_an_unknown_emphasis_is_refused():
+    with pytest.raises(ValueError, match="emphasis"):
+        choose(2, emphasis="visual")

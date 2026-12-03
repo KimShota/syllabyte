@@ -876,6 +876,7 @@ def write_storyboard(
     picture: PicturePlan | None = None,
     example=_PLAN,
     focus: str | None = None,
+    emphasis: str = "balanced",
 ) -> TemplatedDialogueScript:
     """A dialogue script with its template calls, from one storyboard call (on `writer_model`; `model` makes
     the fix call and, when `picture` isn't given, the picture plan that picks the templates). For a KU that steps
@@ -896,7 +897,7 @@ def write_storyboard(
 
         return write_storyboard_planned(ku, corpus, level=level, prereq_titles=prereq_titles, model=model,
                                         manifest=manifest, on_lines_ready=on_lines_ready, writer_model=writer_model,
-                                        picture=picture, example=example, focus=focus)
+                                        picture=picture, example=example, focus=focus, emphasis=emphasis)
 
     text_context, image_blocks = gather_source_material(corpus, ku)
     if not text_context:
@@ -905,7 +906,7 @@ def write_storyboard(
     picture = picture or plan_picture(ku, model=model, manifest=manifest)
     from script_generation_agent.sequence import choose
 
-    seq = choose(level, ku, has_prereqs=bool(prereq_titles))
+    seq = choose(level, ku, has_prereqs=bool(prereq_titles), emphasis=emphasis)
     _log(ku.id, [f"sequence {seq.name}: {seq.reason}"])
     plan = with_phrases(skeleton(seq), ku.id + (focus or ""))
     system = storyboard_system_prompt(level, prereq_titles, explainer=cast.explainer.name, peer=cast.peer.name,

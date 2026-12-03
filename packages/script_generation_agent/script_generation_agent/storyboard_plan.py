@@ -315,15 +315,27 @@ def _a_little_long(problem: str) -> bool:
 
 LONG_LINE_SLACK = 8
 
-# The longest script the lines call keeps on its first try. The dialogue videos run at about 2.4 spoken words a
-# second, pictures included (runs/seq-prob, 2026-12-03: 320-366 words gave 131-154 s), so ~290 words is the two
-# minutes a video aims for (plan/instructional-sequences-plan.md D4). Over it, the lines are written once more with
-# the longest lines named; the rewrite is kept whatever its length, as before.
-LENGTH_CAP_WORDS = 290
+# How long a video's lines may run (plan/explanation-emphasis-plan.md D8, every emphasis alike). The dialogue videos
+# run at about 2.4 spoken words a second, pictures included (runs/seq-prob, 2026-12-03: 320-366 words gave 131-154 s),
+# so ~290 words is the two minutes a video aims for (plan/instructional-sequences-plan.md D4) and ~360 words the
+# ~150 seconds it may run when the content needs it. Over the target, the lines are written once more with the longest
+# lines named, and may keep up to the most only for content the KU needs; a rewrite over the most is trimmed once; one
+# still over is kept and its length recorded (length_verdict): a failed video costs more than a long one.
+LENGTH_TARGET_WORDS = 290
+LENGTH_MAX_WORDS = 360
+LENGTH_CAP_WORDS = LENGTH_TARGET_WORDS  # the name the first rule had
 
 
-def too_long(script: TemplatedDialogueScript, plan, cap: int = LENGTH_CAP_WORDS, show: int = 6) -> str | None:
-    """The checker's note for a script over `cap` words: its count and the lines furthest over their ranges."""
+def length_verdict(words: int) -> str:
+    """"target" (<= ~120 s), "over_target" (up to ~150 s, for content the KU needs) or "over_max" (kept, flagged)."""
+    return "target" if words <= LENGTH_TARGET_WORDS else "over_target" if words <= LENGTH_MAX_WORDS else "over_max"
+
+
+def too_long(script: TemplatedDialogueScript, plan, cap: int | None = None, show: int = 6) -> str | None:
+    """The checker's note for a script over `cap` words: its count and the lines furthest over their ranges. Over the
+    target, the note allows up to the most for needed content; over the most (cap=LENGTH_MAX_WORDS), it asks for a
+    trim."""
+    cap = LENGTH_TARGET_WORDS if cap is None else cap
     if script.word_count <= cap:
         return None
     over = []
@@ -334,8 +346,13 @@ def too_long(script: TemplatedDialogueScript, plan, cap: int = LENGTH_CAP_WORDS,
                 over.append((n - bp.words[1], f"{sp.key}.{bp.key(k)} has {n} words (its range is "
                                               f"{bp.words[0]}-{bp.words[1]})"))
     longest = [text for _, text in sorted(over, key=lambda x: -x[0])[:show]]
-    return (f"the script has {script.word_count} words, more than the {cap} that fit a two-minute video: keep every "
-            "line to its word range" + (", above all " + "; ".join(longest) if longest else ""))
+    ranges = "keep every line to its word range" + (", above all " + "; ".join(longest) if longest else "")
+    if cap >= LENGTH_MAX_WORDS:
+        return (f"the script has {script.word_count} words, more than the {cap} a video may have at most (about 150 "
+                f"seconds): cut it to {cap} or fewer, taking out repetition, banter and recap first; " + ranges)
+    return (f"the script has {script.word_count} words, more than the {cap} that fit a two-minute video: aim for {cap}; "
+            f"go past it, up to {LENGTH_MAX_WORDS}, only for content this KU needs at this level and emphasis (a step, "
+            "a condition, a trace), never for repetition, banter or a longer recap; " + ranges)
 
 
 class LineBeat(BaseModel):
@@ -504,6 +521,7 @@ def write_storyboard_planned(
     picture=None,
     example=None,
     focus: str | None = None,
+    emphasis: str = "balanced",
 ) -> TemplatedDialogueScript:
     """storyboard.write_storyboard in two calls: the picture planned, settled and described, then the lines
     written to it (module docstring). Same arguments; `example` is the traced worked example (or None)."""
@@ -549,7 +567,7 @@ def write_storyboard_planned(
     # the video's instructional sequence: which moves it makes, from the level and the KU (sequence.py)
     from script_generation_agent.sequence import choose
 
-    seq = choose(level, ku, has_prereqs=bool(prereq_titles))
+    seq = choose(level, ku, has_prereqs=bool(prereq_titles), emphasis=emphasis)
     _log(ku.id, [f"sequence {seq.name}: {seq.reason}"])
     plan = with_phrases(skeleton(seq), phrase_key)
     allowed = set(picture.templates)
@@ -631,8 +649,10 @@ def write_storyboard_planned(
                                    example=write_example(level, picture.family, explainer=explainer, peer=peer))
     listing = beats_listing(script, plan, said)
     wprompt = head + "The pictures, beat by beat:\n" + listing + "\n\nWrite every beat's line now."
-    feedback, problems, best, long_draft = "", [], None, None
-    for attempt in range(2):
+    feedback, problems, best, long_draft, trim = "", [], None, None, False
+    for attempt in range(3):
+        if attempt == 2 and not trim:  # a third call only to trim a rewrite past the most a video may have
+            break
         lines = structured(schema=lines_model(plan), content=[text_block(wprompt + feedback), *image_blocks],
                            system=wsystem, stage=f"{WRITE_STAGE}_l{level}", ku_id=ku.id, model=writer_model,
                            max_tokens=6000, manifest=manifest)
@@ -644,6 +664,8 @@ def write_storyboard_planned(
             if not problems:
                 long_draft = written  # kept if the shorter rewrite fails another check
             problems = problems + [long]
+        elif attempt == 1 and not problems and (long := too_long(written, plan, cap=LENGTH_MAX_WORDS)):
+            long_draft, problems, trim = written, [long], True  # the rewrite passed all else: kept if the trim fails
         elif len(problems) < len(found):
             _log(ku.id, [f"kept at {written.word_count} words, over the limit"])
         if not problems:
@@ -685,7 +707,12 @@ def write_storyboard_planned(
         on_lines_ready(script)
     print(f"[storyboard] {ku.id}: planned, then written", file=sys.stderr, flush=True)
     out = with_pictures(script, segments, ku_id=ku.id, allowed=allowed)
-    out.sequence = {"name": seq.name, "reason": seq.reason}
+    verdict = length_verdict(out.word_count)
+    if verdict != "target":
+        _log(ku.id, [f"{out.word_count} words: {verdict.replace('_', ' ')} ({LENGTH_TARGET_WORDS} target, "
+                     f"{LENGTH_MAX_WORDS} most)"])
+    out.sequence = {"name": seq.name, "reason": seq.reason, "emphasis": seq.emphasis, "words": out.word_count,
+                    "length": verdict}
     return out
 
 

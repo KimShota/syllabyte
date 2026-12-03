@@ -31,10 +31,12 @@ def table(rows: list[list], head: list[str]) -> None:
 
 
 def videos(records: list[dict]) -> None:
-    rows = [[r["started"][5:16].replace("T", " "), r["ku_id"][:34], r["level"], r["status"], r["wall_seconds"], f"{r['cost_usd']:.3f}",
-             r["llm_calls"], max(0, len(r["programs"]["attempts"]) - 1), len(r["errors"]), (r.get("video") or {}).get("duration_s") or ""]
+    rows = [[r["started"][5:16].replace("T", " "), r["ku_id"][:34], r["level"], (r.get("emphasis") or "balanced")[:9], r["status"],
+             r["wall_seconds"], f"{r['cost_usd']:.3f}", r["llm_calls"], max(0, len(r["programs"]["attempts"]) - 1), len(r["errors"]),
+             (r.get("video") or {}).get("duration_s") or "", (r.get("video") or {}).get("words") or "",
+             ((r.get("video") or {}).get("length") or "").replace("_", " ")]
             for r in records]
-    table(rows, ["started", "topic", "L", "status", "wall s", "cost $", "calls", "redraws", "errors", "video s"])
+    table(rows, ["started", "topic", "L", "emphasis", "status", "wall s", "cost $", "calls", "redraws", "errors", "video s", "words", "length"])
     done = [r for r in records if r["status"] == "done"]
     if done:
         cost = sum(r["cost_usd"] for r in done)
