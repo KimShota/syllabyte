@@ -3,6 +3,7 @@ import { setStatusBarHidden, setStatusBarStyle } from "expo-status-bar";
 import { AppState, FlatList, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { api } from "@syllabyte/core/api/client";
+import { misconceptionClips } from "@syllabyte/core/api/misconception";
 import type { LearningContext, LearningPrompt, PromptAction } from "@syllabyte/core/learning";
 import { DRIFT_POLICY } from "@syllabyte/core/logic/engagementDrift";
 import { uid } from "@syllabyte/core/util";
@@ -144,7 +145,7 @@ export function VideoFeed({ kus, startIndex, end, savedClips }: { kus: readonly 
 
   // Misconception clips: ask every few seconds while the feed is open and in front
   useEffect(() => {
-    if (!(focused && foreground) || savedClips) return;
+    if (!(focused && foreground) || savedClips || !misconceptionClips.on) return;
     let alive = true;
     const poll = () => {
       api.getMisconceptionClips(current.current).then((list) => { if (alive) setClips(list); }, () => {});

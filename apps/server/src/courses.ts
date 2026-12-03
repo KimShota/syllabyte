@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { CourseListItem } from "@syllabyte/core/api/types";
+import { misconceptionClips } from "@syllabyte/core/api/misconception";
 import { assembleCourse, type DeckResult } from "@syllabyte/core/logic/assemble";
 import { kuEmphasis, videoRequests, type VideoRequest } from "@syllabyte/core/logic/videoRequests";
 import type { DemoState, Emphasis, Fixtures, Item, ItemTier, Level, MisconceptionClip, MisconceptionRequest, QuestionNeed, SittingState, Video } from "@syllabyte/core/types";
@@ -272,6 +273,7 @@ export class Courses {
    * option, explanation) is taken from the question the student actually answered, which only the server can see.
    */
   recordMisconceptionNeeds(userId: string, state: DemoState): void {
+    if (!misconceptionClips.on) return;
     const courseId = this.courseOf(userId);
     const wanted = (state.misconception_requests ?? []).filter((r) => typeof r.key === "string");
     if (!courseId || !wanted.length) return;

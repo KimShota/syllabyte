@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { extname, join } from "node:path";
+import { misconceptionClips } from "@syllabyte/core/api/misconception";
 import type { DeckKu, DeckResult } from "@syllabyte/core/logic/assemble";
 import { tierDifficulty } from "@syllabyte/core/logic/kuProfile";
 import type { AnalyzerMaterial, CourseFilesView, LectureStateView as LectureState, UploadOrderEntry, UploadView } from "@syllabyte/core/api/types";
@@ -954,11 +955,13 @@ export class Uploads {
     }
     this.db.prepare("UPDATE jobs SET status = 'queued', claimed_at = NULL WHERE status = 'claimed' AND claimed_at < ?").run(stale);
     if (!kinds?.length || kinds.includes("video")) this.syncVideoJobs();
-    if (kinds?.includes("misconception")) this.syncMisconceptionJobs();
+    if (kinds?.includes("misconception") && misconceptionClips.on) this.syncMisconceptionJobs();
     const queued = this.db.prepare("SELECT * FROM jobs WHERE status = 'queued' ORDER BY priority, created_at").all() as unknown as JobRow[];
     for (const j of queued) {
       // Older workers do not know how to render previews. New workers advertise supported kinds explicitly.
       if ((j.kind === "preview" || j.kind === "question_bank" || j.kind === "misconception") && !kinds?.includes(j.kind)) continue;
+      // misconception clips switched off: a clip job queued before stays queued, unclaimed
+      if (j.kind === "misconception" && !misconceptionClips.on) continue;
       if (kinds?.length && !kinds.includes(j.kind)) continue;
       if (j.kind === "question") {
         const bank = this.db.prepare("SELECT status FROM jobs WHERE course_id = ? AND kind = 'question_bank' AND target_id = ? AND status IN ('queued', 'claimed')").get(j.course_id, j.target_id.split("|")[0]) as { status: string } | undefined;

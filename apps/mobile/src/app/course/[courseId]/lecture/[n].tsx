@@ -18,6 +18,7 @@ import { findLecture, kuMinutes, kuStatuses, lectureProgress } from "@/data/sele
 import type { Ku, KuStatus } from "@/data/types";
 import { useQuery } from "@/state/app";
 import { useProgress } from "@/state/progress";
+import { misconceptionClips } from "@syllabyte/core/api/misconception";
 import { useLectureMisconceptionVideos } from "@/state/misconceptions";
 import { colors, fonts, radius, shadow, space } from "@/theme/tokens";
 
@@ -119,7 +120,7 @@ export default function LectureRoadmap() {
       {!checkDue && results?.answers.length ? <Pressable accessibilityRole="button"
         accessibilityLabel={`Your check results, ${results.answers.filter((x) => x.correct === true).length} of ${results.answers.length} right`}
         onPress={() => router.push({ pathname: "/quiz/checked", params: { sitting: `lecture-${n}`, from: "lecture" } })}
-        style={({ pressed }) => [styles.savedVideos, pressed && { opacity: 0.75 }]}>
+        style={({ pressed }) => [styles.savedVideos, !misconceptionClips.on && { marginBottom: insets.bottom + 12 }, pressed && { opacity: 0.75 }]}>
         <Icon name="fact-check" size={24} color={colors.primary} />
         <View style={{ flex: 1, gap: 4 }}>
           <T variant="bodySemibold">Your check results · {results.answers.filter((x) => x.correct === true).length}/{results.answers.length}</T>
@@ -130,7 +131,7 @@ export default function LectureRoadmap() {
         <Icon name="chevron-right" size={24} color={colors.primary} />
       </Pressable> : null}
 
-      {checkDue ? null : <Pressable accessibilityRole="button" accessibilityLabel={`Videos for your mistakes${saved.videos ? `, ${saved.videos.length} videos` : ""}`}
+      {checkDue || !misconceptionClips.on ? null : <Pressable accessibilityRole="button" accessibilityLabel={`Videos for your mistakes${saved.videos ? `, ${saved.videos.length} videos` : ""}`}
         onPress={() => router.push({ pathname: "/course/[courseId]/lecture/[n]/mistakes", params: { courseId: COURSE.id, n } })}
         style={({ pressed }) => [styles.savedVideos, { marginBottom: insets.bottom + 12 }, pressed && { opacity: 0.75 }]}>
         <Icon name="video-library" size={24} color={colors.primary} />

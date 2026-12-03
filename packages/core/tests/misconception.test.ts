@@ -16,11 +16,15 @@ describe.skipIf(!haveFixtures)("misconception clips", () => {
     store = await import("../src/store");
     fx = await import("../src/fixtures");
     mc = await import("../src/api/misconception");
+    mc.misconceptionClips.on = true;
     store.resetState();
     fx.setFixtures(fx.FIX);
     ctx = { sessionId: `learning-${Math.random().toString(36).slice(2)}`, courseId: fx.FIX.course.id };
   });
-  afterEach(() => fx.setFixtures(fx.FIX));
+  afterEach(() => {
+    fx.setFixtures(fx.FIX);
+    mc.misconceptionClips.on = false;
+  });
 
   const video = () => fx.FIX.videos[0];
   const item = () => fx.FIX.items.find((i) => i.id === video().checkpoint.item_id)!;
@@ -38,6 +42,15 @@ describe.skipIf(!haveFixtures)("misconception clips", () => {
     });
     return checkItem;
   };
+
+  it("switched off, a wrong Certain answer requests nothing and no clip is offered or listed", async () => {
+    mc.misconceptionClips.on = false;
+    withClip(wrong());
+    await answer(wrong(), "certain", "a-1");
+    expect(requests() ?? []).toEqual([]);
+    expect(await api.getMisconceptionClips(ctx)).toEqual([]);
+    expect(await api.getLectureMisconceptionVideos(video().lecture_n)).toEqual([]);
+  });
 
   it("a wrong answer given as Certain (no hint) requests a clip for that question and option, once", async () => {
     await answer(wrong(), "certain", "a-1");

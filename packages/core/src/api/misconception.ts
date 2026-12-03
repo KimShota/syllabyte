@@ -14,6 +14,13 @@ import type { Api } from "./types";
  * the app offers it as soon as it is ready, never mid-video, and asks a follow-up question after it.
  */
 
+/**
+ * Switched OFF 2026-12-03: no separate misconception videos are made or offered. While off, a wrong "Certain" answer
+ * records no request, the server queues no clip job, and the app neither polls for clips nor shows saved ones; the code
+ * and any data already saved stay. Set `on` to true to bring them back (the misconception tests do).
+ */
+export const misconceptionClips = { on: false };
+
 /** One clip per question and wrong option. */
 export const misconceptionKey = (itemId: string, choice: number): string => `${itemId}|${choice}`;
 
@@ -50,6 +57,7 @@ function requestOf(requestId: string): MisconceptionRequest {
 export const misconceptionApi: Pick<Api, "getMisconceptionClips" | "getLectureMisconceptionVideos" | "respondToMisconceptionClip" | "answerMisconceptionCheck"> = {
   async getLectureMisconceptionVideos(lectureN) {
     if (!Number.isInteger(lectureN) || lectureN < 1) throw new Error("Invalid lecture");
+    if (!misconceptionClips.on) return [];
     return (getState().misconception_requests ?? []).flatMap(request => {
       const clip = readyClip(request.key);
       if (!clip || clip.video.lecture_n !== lectureN) return [];
@@ -64,6 +72,8 @@ export const misconceptionApi: Pick<Api, "getMisconceptionClips" | "getLectureMi
 
   async getMisconceptionClips(context: LearningContext) {
     validateLearningContext(context);
+    // switched off: none offered, even to app builds that still ask
+    if (!misconceptionClips.on) return [];
     // not yet watched, and made: oldest first (the app offers one at a time)
     return (getState().misconception_requests ?? [])
       .filter((r) => r.action !== "watched")
