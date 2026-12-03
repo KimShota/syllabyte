@@ -188,6 +188,18 @@ What the runs changed:
   outcomes, and a split or a missed unit now and then.
 - About a third of objectives trip the "two objectives" flag, mostly "state X and prove/use it": kept as a flag.
 
+## Step 5 results (2026-12-04, Probability Ch9, runs/lecture-plan/prob-ch9/videos-L2, scripts/lecture_videos.py)
+
+11 videos at L2, balanced, made as the worker makes them: 94-116 s, $0.17-0.34 each, $2.43 in all.
+- Overlap between videos: none. The most two videos share is 2% of their 4-word phrases (catchphrases and "p times one
+  minus p"); the CLT statement no longer works the MGF proof (runs/emphasis-prob did, in all three emphases).
+- Keeping to the objective (critic, "scope:" issues; the critic is strict and has no baseline here): 10 of 11 videos
+  only partly reach their objective. Proof units assert a step instead of deriving it (WLLN: Var of the mean = σ²/n
+  stated; MGF proof: the product step in words) or stop short of the conclusion; applications leave the final number
+  uncomputed (Poisson P(X=1), normal approx P(X<=22)); three re-teach a recall-only unit for a few beats (Chebyshev
+  re-explains Markov). No video strayed into another video's content.
+- So the units are cut right; what is left is depth inside a video: a "prove" objective in ~110 s at L2.
+
 ## Open questions (for the user)
 - O1. DECIDED (user, 2026-12-03): essential proof and derivation units are made at all three levels, like every
   other unit; no level gating. Only a proof the lecture treats as essential gets its own `reasoning` unit; a minor one
