@@ -171,6 +171,23 @@ objective". The CLI path (`extract_kus_from_deck`) gets the same text, so benchm
   (units are learning objectives, consolidated per lecture). Check with the IRB only if the pre-check length per
   lecture changes enough to matter (it gets shorter).
 
+## Step 4 results (2026-12-03, runs/lecture-plan, scripts/lecture_plan_compare.py; ~$5.7 in all)
+
+Before -> after, with the final rules (784c92f5, a7bc5c55): Probability Ch9 13 -> 11, Analysis 2 Ch3 9 -> 9,
+Stacks 11 -> 9, QuickSort 8 -> 7; Calculus 8 -> 6 under the earlier rules (rerun stopped: API credit ran out).
+Every slide accounted for in every lecture; Ch9's two same-slide pairs gone; slip corrections carried through.
+
+What the runs changed:
+- Ch9 run 1 lost the correlation result (slides 4-5) while the slide check passed: essentials are now listed slide
+  by slide from the deck, and the planner may add a unit no candidate seeds (slip-checked) (a7f1dd54).
+- "The fewest units" over-consolidated the CS decks (Stacks 6 units, one spanning 15 slides; QuickSort's in-place
+  partition folded into the MergeSort comparison): units now fit one ~2 minute video, separate methods stay
+  separate, covers is at most 6 (sent back), and the units-per-slide flag is gone (784c92f5).
+- One QuickSort extraction returned one unit citing no slide: such an answer is asked for once more (a7bc5c55).
+- The planner rarely merges (the extraction prompt does most of it); it adds the essentials, links, leave-outs,
+  outcomes, and a split or a missed unit now and then.
+- About a third of objectives trip the "two objectives" flag, mostly "state X and prove/use it": kept as a flag.
+
 ## Open questions (for the user)
 - O1. DECIDED (user, 2026-12-03): essential proof and derivation units are made at all three levels, like every
   other unit; no level gating. Only a proof the lecture treats as essential gets its own `reasoning` unit; a minor one
