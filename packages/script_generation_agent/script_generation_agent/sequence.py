@@ -114,8 +114,10 @@ class Sequence:
             lines.append(f"  - No line states a wrong idea with confidence (no misconception beat): {peer}'s "
                          "questions and partial answers are what the explanation answers.")
         if self.emphasis != "balanced":
-            lines.append("  -" + _EMPHASIS_LANGUAGE[self.emphasis] + " Same length target as any video: the "
-                         "emphasis moves time between the parts, and the KU's essential result is always stated.")
+            lines.append("  -" + _EMPHASIS_LANGUAGE[self.emphasis] + " The video still OPENS with its goal, in "
+                         f"{explainer}'s first line, before any case or definition (live run, 2026-12-03: an intuition "
+                         "video opened on its example). Same length target as any video: the emphasis moves time "
+                         "between the parts, and the KU's essential result is always stated.")
         return "\n".join(lines) + "\n"
 
 

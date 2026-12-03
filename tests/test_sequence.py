@@ -181,6 +181,7 @@ def test_an_emphasis_reaches_every_prompt_and_the_critic(level, ku, emphasis):
     said = {"intuition": "MORE INTUITION", "formal": "MORE FORMAL DETAIL"}[emphasis]
     text = seq.brief(explainer="Peter", peer="Stewie") + level_brief(seq, "", explainer="Peter", peer="Stewie")
     assert said in text and "{" not in text.replace("{the}", "")
+    assert "still OPENS with its goal, in Peter's first line" in seq.brief(explainer="Peter", peer="Stewie")
     assert said in sb.program_system_prompt(seq, [], explainer="Peter", peer="Stewie")
     assert said in seq.critique
     assert ("essential result" if emphasis == "intuition" else "Skipping a step") in seq.critique
@@ -230,3 +231,28 @@ def test_at_the_top_of_each_band_the_wrong_idea_is_still_corrected_at_once(level
             if b.misconception:
                 after = [x for x in beats[i + 1:] if x.step != "predict"][0]
                 assert (after.speaker, after.step) == ("explainer", "feedback"), f"{seq.name}: {b.step} then {after.step}"
+
+
+@pytest.mark.parametrize("level,ku", [(2, "concept-wrong"), (2, "procedure-wrong"), (3, "concept-wrong")])
+@pytest.mark.parametrize("extra_at", ["before", "after", "both"])
+def test_an_overfull_wrong_idea_part_keeps_the_wrong_snapshot(level, ku, extra_at):
+    # the live run of 2026-12-03: initiate came with 3 snapshots for 2, the wrong idea's in the middle; passing it
+    # over left a build line between the peer's answer and the correction
+    seq = choose(level, KUS[ku])
+    snaps, k = [], 0
+    for p in PARTS:
+        part = seq.parts[p]
+        n, w = part.band[1], part.wrong_index()
+        names = [f"s{k + i}" for i in range(n + (2 if w is not None and extra_at == "both" else 1 if w is not None else 0))]
+        wrong_pos = None if w is None else (w + 1 if extra_at in ("before", "both") else w)
+        for i, name in enumerate(names):
+            snaps.append({"name": name, "caption": "c", "part": p, "wrong": i == wrong_pos, "views": {}})
+        k += len(names)
+    plan, shown, _ = sb.build_beats(snaps, seq)
+    wrong_names = {s["name"] for s in snaps if s["wrong"]}
+    assert wrong_names <= {n for seg in shown for n in seg if n}, "the wrong idea's snapshot was passed over"
+    beats = [b for sp in plan for b in sp.beats]
+    for i, b in enumerate(beats):
+        if b.misconception:
+            after = [x for x in beats[i + 1:] if x.step != "predict"][0]
+            assert (after.speaker, after.step) == ("explainer", "feedback")

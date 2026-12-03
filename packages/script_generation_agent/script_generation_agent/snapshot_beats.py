@@ -112,10 +112,23 @@ def band_problems(snaps: list[dict], level: int | Sequence) -> list[str]:
     return problems
 
 
-def _clamp(snaps: list[dict], hi: int) -> list[dict]:
+def _clamp(snaps: list[dict], hi: int, wrong_at: int | None = None) -> list[dict]:
     """At most `hi` snapshots, keeping the first ones and the last (the part's result); the ones between that go
-    are passed over (the next show animates from the one before)."""
-    return snaps if len(snaps) <= hi else snaps[:hi - 1] + snaps[-1:]
+    are passed over (the next show animates from the one before). In a part that stages the wrong idea
+    (`wrong_at`: its snapshot's place, Part.wrong_index) the wrong idea's snapshot is always kept, in its place:
+    passing it over left the peer's wrong idea without its picture and put a build line before its correction
+    (live run, 2026-12-03)."""
+    if len(snaps) <= hi:
+        return snaps
+    w = next((i for i, s in enumerate(snaps) if s.get("wrong")), None)
+    if wrong_at is None or w is None:
+        return snaps[:hi - 1] + snaps[-1:]
+    before = snaps[:w][:wrong_at]
+    room = hi - len(before) - 1
+    after = snaps[w + 1:]
+    if len(after) > room:
+        after = (after[:room - 1] + after[-1:]) if room > 0 else []
+    return before + [snaps[w]] + after
 
 
 # --------------------------------------------------------------------------
@@ -138,7 +151,7 @@ def build_beats(snaps: list[dict], level: int | Sequence, has_prereqs: bool = Fa
         hi = seq.parts[p].band[1]
         if len(parts[p]) > hi:
             log.append(f"{p}: {len(parts[p]) - hi} of its {len(parts[p])} snapshots passed over")
-            parts[p] = _clamp(parts[p], hi)
+            parts[p] = _clamp(parts[p], hi, seq.parts[p].wrong_index())
     while len(parts["deliver_1"]) + len(parts["deliver_2"]) > MAX_DELIVER:
         p = max(("deliver_2", "deliver_1"), key=lambda q: len(parts[q]))
         log.append(f"{p}: a snapshot passed over to keep the video short")
