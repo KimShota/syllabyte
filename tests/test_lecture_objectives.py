@@ -26,7 +26,7 @@ def test_the_extraction_prompt_has_no_60_90_second_rule_and_no_split_rule():
         assert "60-90" not in prompt and "150-220" not in prompt
         assert "split it into multiple narrower" not in prompt
         assert "as many well-scoped" not in prompt
-        assert "fewest units" in prompt and "objective" in prompt
+        assert "fits one ~2 minute" in prompt and "separate algorithms" in prompt
 
 
 def test_the_extraction_schema_stays_inside_the_structured_output_limits():
@@ -191,10 +191,13 @@ def test_an_outcome_must_be_quoted_from_the_syllabus_and_an_uncovered_one_is_a_f
     assert any("not taught by any unit" in f and "only stated" in f for f in flags)
 
 
-def test_a_unit_count_outside_the_band_is_flagged():
-    plan = good_plan(units=[unit("ku-all", [k.id for k in CANDS], [2, 3, 4])], essentials=[], outcomes=[])
-    _, flags = plan_problems(plan, CANDS, DECK4, set(), SYLLABUS)
-    assert any("1 units for 3 content slides" in f for f in flags)
+def test_a_unit_covering_more_than_one_video_teaches_is_sent_back():
+    plan = good_plan()
+    plan.units[1] = plan.units[1].model_copy(update={"covers": [f"idea {i}" for i in range(7)]})
+    problems, _ = plan_problems(plan, CANDS, DECK4, set(), SYLLABUS)
+    assert any("unit ku-clt covers 7 things" in p for p in problems)
+    plan.units[1] = plan.units[1].model_copy(update={"covers": [f"idea {i}" for i in range(6)]})
+    assert plan_problems(plan, CANDS, DECK4, set(), SYLLABUS)[0] == []
 
 
 def test_a_review_only_lecture_gives_no_units():

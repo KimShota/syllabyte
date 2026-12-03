@@ -105,7 +105,9 @@ plan is kept with flags, as other steps do)
 - The objective is one sentence; a second "and" between verbs is flagged (two objectives).
 - Each listed outcome is found in the syllabus text (normalised match) and names units of this lecture; `uncovered`
   outcomes are kept as flags in the lecture's plan record for the instructor, not errors.
-- Count is in a band set by the deck: soft flag outside ~0.4-1.0 units per content slide (Ch9 today: 1.08).
+- A unit's `covers` has at most 6 entries (a problem, sent back): one ~2 minute video teaches a handful of things.
+  (Replaced the units-per-slide band after step 4: CS decks gave 0.15-0.27 units a slide even before, lecture notes
+  0.9, so the band said nothing.)
 - Prerequisites are remapped through merges (a prerequisite on a merged-away id points to the unit that took it).
 
 ### L4. Fix the extraction prompt

@@ -83,10 +83,12 @@ Return the lecture's final units. Each is one learning objective with its own vi
 First list the lecture's essentials from the slides themselves, slide by slide, before you look at the candidates: every definition, theorem, proposition, proof, algorithm, method and worked application the slides state or work through, each with its slides and the final unit that teaches it. Leave out only what is not taught (a passing remark, a reference, admin). The candidates miss things: an essential no candidate teaches gets a unit, a new one if no candidate is close (from_ids []), or folded into the unit it belongs with.
 
 Then the units, by these rules:
+- Each unit fits one video of about 2 minutes (at most about 150 seconds, 360 spoken words): its covers has at most 6 short entries, and its objective names what all of them serve. A unit whose covers holds things its objective does not need is two units.
+- Separate algorithms, methods or results stay separate units, even when one builds on the other or the slides compare them: a comparison of two methods is its own reasoning unit, not where one method is taught.
 - Merge two candidates that share an objective, or teach the same result from the same slides.
 - Fold an example, a special case, a corollary, or a lemma used by one unit into the unit that uses it: an example goes in its covers; a lemma's statement goes in its covers or supporting, the lemma's own proof only if the lecture proves it.
 - Keep separate a reasoning task with real content of its own (a proof the slides work through, a comparison of methods): a student who wants the result should not have to sit through the proof. An essential proof or derivation is always its own unit.
-- Split a candidate only when one objective cannot be taught in about 150 seconds (360 spoken words).
+- Split a candidate that does not fit one video, or whose covers goes beyond its objective.
 - Don't repeat earlier lectures: material an earlier lecture's unit teaches is a prerequisite or a supporting unit, not a unit, and there are no review units. A lecture that only reviews has no units. What the slides add to an old idea (a new condition, a new form) is new: it goes in the new unit that uses it.
 - Cover the lecture: every essential is some unit's objective or in its covers.
 
@@ -98,7 +100,7 @@ Each unit:
 - title, short_title, summary and visual_idea: keep the candidates' wording where it still fits; a candidate's summary may hold a correction of the slides, so never bring back what the slides say instead.
 - slides: the slides it draws from. Every slide of the deck is in some unit's slides or in left_out, with a reason.
 
-Learning outcomes: the slides are the source. If the syllabus states learning outcomes, list the ones this lecture addresses, each quoted word for word, with the units that teach it; one the slides touch that no unit teaches gets units [] and a reason in uncovered. Never make a unit for an outcome the slides do not teach. Leave out outcomes that belong to other lectures. No outcomes in the syllabus: outcomes is []."""
+Learning outcomes: the slides are the source. If the syllabus states learning outcomes, list the ones this lecture addresses, each quoted word for word, with the units that teach it; one the slides touch that no unit teaches gets units [] and a reason in uncovered. Never make a unit for an outcome the slides do not teach. Leave out outcomes that belong to other lectures: list an outcome only when these slides teach some of it, and mark it uncovered only when the slides start on it but no unit teaches it. No outcomes in the syllabus: outcomes is []."""
 
 
 def _candidates_text(kus: list[UploadKU]) -> str:
@@ -120,6 +122,8 @@ def _candidates_text(kus: list[UploadKU]) -> str:
 # --------------------------------------------------------------------------
 # checks (no model calls)
 # --------------------------------------------------------------------------
+
+MAX_COVERS = 6
 
 _VERBS = ("state", "explain", "prove", "compute", "choose", "trace", "apply", "use", "derive", "show", "compare",
           "find", "identify", "describe", "define", "calculate", "determine", "decide", "recognize", "recognise",
@@ -204,11 +208,13 @@ def plan_problems(
         elif len([s for s in re.split(r"(?<=[.!?])\s+", obj) if s]) > 1 or _SECOND_VERB.search(obj):
             flags.append(f"unit {u.id}: objective may be two objectives: {obj}")
 
-    content = len([n for n in pages if n not in left])
-    if content and plan.units:
-        per = len(plan.units) / content
-        if per < 0.4 or per > 1.0:
-            flags.append(f"{len(plan.units)} units for {content} content slides ({per:.2f} per slide; usual 0.4-1.0)")
+    # one ~2 minute video teaches a handful of things; Stacks and QuickSort units that covered 8 (two algorithms, 15
+    # slides) under a one-thing objective (runs/lecture-plan, 2026-12-03). Units per slide is no guide: CS decks spread
+    # one idea over several build slides (0.15-0.27 units a slide), lecture notes pack several on one (0.9).
+    for u in plan.units:
+        if len([c for c in u.covers if c.strip()]) > MAX_COVERS:
+            problems.append(f"unit {u.id} covers {len(u.covers)} things, more than one ~2 minute video teaches "
+                            f"(at most {MAX_COVERS}): split it, or fold the minor ones into the main point")
 
     syllabus = _norm(syllabus_text)
     for o in plan.outcomes:

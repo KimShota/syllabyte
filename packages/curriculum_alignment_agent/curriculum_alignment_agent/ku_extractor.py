@@ -70,10 +70,14 @@ correcting: never invent one.
   - Has an alternative: another method or idea from the course it is \
 naturally compared with, in a few words (e.g. "linear search"); "" when none.
 
-Extract the fewest units that together cover the lecture's essential \
-concepts, applications and reasoning tasks, each one objective. Two units \
-must not teach the same thing from the same slides. Do not pad with filler \
-or slice a concept into small pieces.\
+Extract units that together cover the lecture's essential concepts, \
+applications and reasoning tasks, each one objective that fits one ~2 minute \
+video. Two units must not teach the same thing from the same slides, and an \
+example, special case or single-use lemma is not a unit of its own. But \
+separate algorithms, methods or results stay separate units, even when one \
+builds on the other or the slides compare them, and a topic the slides spread \
+over many slides is split where it would not fit one video. Do not pad with \
+filler or slice a concept into small pieces.\
 """
 
 
