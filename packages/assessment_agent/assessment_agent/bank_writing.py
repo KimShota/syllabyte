@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from syllabyte_common.llm import structured, text_block
-from syllabyte_common.models import KnowledgeUnit, RunManifest
+from syllabyte_common.models import KnowledgeUnit, RunManifest, scope_lines
 
 from assessment_agent.bank import (
     MAX_BLOCK_LINES,
@@ -129,7 +129,7 @@ def bank_prompt(ku: KnowledgeUnit, prereq_titles: list[str], slide_text: str, ex
 Summary: {ku.summary}
 Bloom level the course analysis gave this unit: {ku.bloom_level}
 It builds on: {prereq}
-
+{scope_lines(ku, "questions")}
 Write THREE questions about this knowledge unit for a pre-test of what a student already knows, one per tier:
 {tiers}
 
@@ -213,7 +213,7 @@ def tier_prompt(ku: KnowledgeUnit, prereq_titles: list[str], slide_text: str, ge
 Summary: {ku.summary}
 Bloom level the course analysis gave this unit: {ku.bloom_level}
 It builds on: {prereq}
-
+{scope_lines(ku, "questions")}
 You are rewriting ONE question of a three-tier pre-test of what a student already knows: the {tier} tier ({TIER_BLOOM[tier]}).
 {TIER_TASKS[tier]}
 

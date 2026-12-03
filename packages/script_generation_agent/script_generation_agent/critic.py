@@ -34,6 +34,7 @@ from syllabyte_common.models import (
     KnowledgeUnit,
     RunManifest,
     Script,
+    scope_lines,
 )
 
 CRITIQUE_THRESHOLD = 7
@@ -54,7 +55,8 @@ def critique(
     # The critic sees the same slides the writer saw: text and slide images. With text alone it
     # marks anything shown only in a diagram as invented and forces a needless rewrite.
     text_context, image_blocks = gather_source_material(corpus, ku)
-    prompt = build_critique_prompt(as_seen(script), text_context, has_images=bool(image_blocks))
+    prompt = build_critique_prompt(as_seen(script), text_context, has_images=bool(image_blocks),
+                                   scope=scope_lines(ku, "critic"))
 
     return structured(
         schema=CritiqueScore,

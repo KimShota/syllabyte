@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pydantic import BaseModel
 from syllabyte_common.learner import Item, ItemTier
 from syllabyte_common.llm import structured, text_block
-from syllabyte_common.models import KnowledgeUnit, RunManifest, SlideRef
+from syllabyte_common.models import KnowledgeUnit, RunManifest, SlideRef, scope_lines
 
 from assessment_agent.bank import TIER_BLOOM, TIERS, BankMCQ, figure_fields
 from assessment_agent.bank_writing import (
@@ -40,7 +40,7 @@ def question_prompt(ku: KnowledgeUnit, prereq_titles: list[str], tier: ItemTier,
 Summary: {ku.summary}
 Bloom level the course analysis gave this unit: {ku.bloom_level}
 It builds on: {prereq}
-
+{scope_lines(ku, "questions")}
 Write ONE question about this knowledge unit for a check of what a student already knows, at the {tier} tier ({TIER_BLOOM[tier]}):
 {TIER_TASKS[tier]}
 

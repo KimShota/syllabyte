@@ -120,6 +120,63 @@ def with_correction(ku: KnowledgeUnit, material: str) -> str:
             f"draw, and never teach, test or mention the slip itself: {ku.correction.strip()}")
 
 
+def unit_name(ku_id: str) -> str:
+    """A unit's id read as words, for a brief that has only the id ("ku-zero-variance" -> "zero variance")."""
+    return ku_id.removeprefix("ku-").replace("-", " ").strip() or ku_id
+
+
+def has_scope(ku: KnowledgeUnit) -> bool:
+    """Whether the unit was planned as a learning objective (plan/lecture-objectives-plan.md); a unit made before has
+    none of these fields, and every brief is then what it was."""
+    return bool(ku.objective.strip() or ku.covers or ku.supporting or ku.excludes)
+
+
+def scope_lines(ku: KnowledgeUnit, use: Literal["video", "questions", "critic"]) -> str:
+    """The unit's objective, what it covers, recalls and leaves to other units, worded for the brief that reads it
+    (plan/lecture-objectives-plan.md L5). "" for a unit without them."""
+    if not has_scope(ku):
+        return ""
+    objective = ku.objective.strip()
+    covers = "; ".join(c.strip() for c in ku.covers if c.strip())
+    supporting = "; ".join(unit_name(s) for s in ku.supporting)
+    excludes = "; ".join(e.what.strip() for e in ku.excludes if e.what.strip())
+    if use == "video":
+        out = []
+        if objective:
+            out.append(f"  objective (this video's one goal: the initiate segment states it, worded for this viewer's "
+                       f"level, and the video reaches it by the end): {objective}")
+        if covers:
+            out.append(f"  covers (what this video teaches): {covers}")
+        if supporting:
+            out.append(f"  supporting (recall each in one line at most; never teach it): {supporting}")
+        if excludes:
+            out.append(f"  excludes (other videos of this lecture teach these: leave them out, with at most one line "
+                       f"pointing to them, e.g. \"that proof is its own video\"): {excludes}")
+        return "\n".join(out) + "\n"
+    if use == "questions":
+        out = []
+        if objective:
+            out.append(f"Objective of this unit's video: {objective}")
+        if covers:
+            out.append(f"It covers: {covers}")
+        if excludes:
+            out.append(f"Other units teach and test these, so no question here may need them: {excludes}")
+        out.append("Every question tests this unit's objective and what it covers, not a neighbouring unit's.")
+        return "\n".join(out) + "\n"
+    out = ["Scope. This video is one of a lecture's videos and has one objective."]
+    if objective:
+        out.append(f"Its objective: {objective}")
+    if covers:
+        out.append(f"It should teach: {covers}")
+    if supporting:
+        out.append(f"It may recall in one line, not teach: {supporting}")
+    if excludes:
+        out.append(f"It must leave out (other videos teach them): {excludes}")
+    out.append('Add an issue starting "scope:" for each of these: a step it must leave out; an idea it may only recall, '
+               "taught at length; the objective not reached by the end.")
+    return "\n".join(out) + "\n"
+
+
 class KUList(BaseModel):
     knowledge_units: list[KnowledgeUnit]
 

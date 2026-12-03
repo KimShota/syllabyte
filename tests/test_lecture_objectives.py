@@ -255,3 +255,85 @@ def test_a_failed_plan_call_keeps_the_extracted_units():
 def test_the_plan_schema_stays_inside_the_structured_output_limits():
     optional, union = optional_and_union_fields(LecturePlan.model_json_schema())
     assert optional <= 24 and union <= 16
+
+
+# --------------------------------------------------------------------------
+# video, picture, critic and question briefs (L5)
+# --------------------------------------------------------------------------
+
+import hashlib  # noqa: E402
+import json  # noqa: E402
+
+from assessment_agent.bank_writing import bank_prompt  # noqa: E402
+from assessment_agent.question_writing import question_prompt  # noqa: E402
+from assessment_agent.video_app_data import video_prompt  # noqa: E402
+from script_generation_agent import picture_plan  # noqa: E402
+from script_generation_agent.prompts import build_critique_prompt, build_script_prompt  # noqa: E402
+from syllabyte_common.models import scope_lines  # noqa: E402
+
+OLD = KnowledgeUnit.model_validate(OLD_KU)
+NEW = OLD.model_copy(update={
+    "objective": "After this video you can state the CLT for a sum of i.i.d. variables.",
+    "unit_type": "concept",
+    "covers": ["standardized sum", "the 1/sqrt(n) scale"],
+    "supporting": ["ku-weak-lln"],
+    "excludes": [Exclusion(what="the MGF proof", unit="ku-clt-mgf-proof")],
+})
+SCRIPT = {"segments": [{"phase": "deliver", "narration": "Sums settle down."}]}
+
+
+def test_a_unit_without_objective_fields_gets_todays_script_prompt_exactly():
+    assert build_script_prompt(OLD, "SLIDES") == f"""\
+Knowledge Unit to script:
+  id: {OLD.id}
+  title: {OLD.title}
+  summary: {OLD.summary}
+  bloom_level: {OLD.bloom_level}
+  cognitive_load: {OLD.cognitive_load}
+  visual_idea (suggestion, not mandatory): {OLD.visual_idea}
+
+Source material (the ONLY facts you may draw on):
+SLIDES
+
+Write the 5-segment CLT-bLM script for this Knowledge Unit now.
+"""
+
+
+def test_the_script_prompt_carries_the_objective_and_what_to_leave_out():
+    p = build_script_prompt(NEW, "SLIDES")
+    assert "  objective (this video's one goal" in p and NEW.objective in p
+    assert "covers (what this video teaches): standardized sum; the 1/sqrt(n) scale" in p
+    assert "never teach it): weak lln" in p
+    assert "leave them out" in p and "the MGF proof" in p
+    assert "visual_idea (suggestion, not mandatory): x\n  objective" in p and "\n\nSource material" in p
+
+
+def test_question_briefs_carry_the_objective_only_when_the_unit_has_one():
+    for build in (lambda k: bank_prompt(k, [], "S"), lambda k: question_prompt(k, [], "basic", "S", [])):
+        old, new = build(OLD), build(NEW)
+        assert "It builds on: none\n\nWrite" in old and "Objective of this unit" not in old
+        assert f"It builds on: none\nObjective of this unit's video: {NEW.objective}" in new
+        assert "no question here may need them: the MGF proof" in new
+        assert "not a neighbouring unit's.\n\nWrite" in new
+
+
+def test_the_video_questions_brief_carries_the_objective():
+    old = video_prompt(OLD, SCRIPT, "S", [0], 0)
+    new = video_prompt(NEW, SCRIPT, "S", [0], 0)
+    assert f"Summary: {OLD.summary}\n\nNarration" in old
+    assert f"Objective of this unit's video: {NEW.objective}" in new
+
+
+def test_the_critic_checks_scope_only_for_a_planned_unit():
+    assert build_critique_prompt("{}", "S", scope=scope_lines(OLD, "critic")) == build_critique_prompt("{}", "S")
+    p = build_critique_prompt("{}", "S", scope=scope_lines(NEW, "critic"))
+    assert 'issue starting "scope:"' in p and "It must leave out (other videos teach them): the MGF proof" in p
+    assert p.index("Scope.") < p.index("Script to critique")
+
+
+def test_the_picture_plan_sees_the_objective_and_old_units_keep_their_cache_keys():
+    raw = json.dumps([OLD.title, OLD.summary, OLD.visual_idea, picture_plan.FAMILIES_VERSION])
+    assert picture_plan._key(OLD) == f"{OLD.id}:{hashlib.sha256(raw.encode()).hexdigest()[:12]}"
+    assert picture_plan._key(NEW) != picture_plan._key(OLD)
+    assert picture_plan._scope(OLD) == ""
+    assert "leave out (other videos show these): the MGF proof" in picture_plan._scope(NEW)

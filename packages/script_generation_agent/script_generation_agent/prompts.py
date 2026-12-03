@@ -10,7 +10,7 @@ Microlearning paper's CLT-bLM model.
 from __future__ import annotations
 
 from script_generation_agent.sequence import L1_NUMBER_EXAMPLE, LANGUAGE, Sequence, as_sequence
-from syllabyte_common.models import KnowledgeUnit, with_correction
+from syllabyte_common.models import KnowledgeUnit, scope_lines, with_correction
 
 _INTRO = """\
 You are the Script Generation Agent in SyllaByte. You write narration \
@@ -139,7 +139,7 @@ Knowledge Unit to script:
   bloom_level: {ku.bloom_level}
   cognitive_load: {ku.cognitive_load}
   visual_idea (suggestion, not mandatory): {ku.visual_idea}
-
+{scope_lines(ku, "video")}
 Source material (the ONLY facts you may draw on):
 {with_correction(ku, source_material)}
 
@@ -260,7 +260,8 @@ sequence asks for or leaves out.
 """
 
 
-def build_critique_prompt(script_json: str, source_material: str, *, has_images: bool = False) -> str:
+def build_critique_prompt(script_json: str, source_material: str, *, has_images: bool = False, scope: str = "") -> str:
+    """`scope`: the unit's objective lines for the critic (models.scope_lines), "" for a unit without them."""
     images = (
         "\nThe same slides are attached as images, in this order. Anything they show (diagrams, "
         "figures, labels, numbers) is source material too, even when it is not in the text above.\n"
@@ -270,7 +271,7 @@ def build_critique_prompt(script_json: str, source_material: str, *, has_images:
 Source material the script must be grounded in:
 {source_material}
 {images}
-Script to critique (JSON):
+{scope}Script to critique (JSON):
 {script_json}
 
 Score this script now.

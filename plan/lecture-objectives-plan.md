@@ -119,7 +119,12 @@ objective". The CLI path (`extract_kus_from_deck`) gets the same text, so benchm
   `supporting` unit in one line at most, and says nothing from `excludes` beyond one pointer ("the proof is its own
   video").
 - The critic checks the same and flags: a step from `excludes`, a `supporting` unit taught at length, an objective
-  not reached.
+  not reached (issues starting "scope:"). The live video job skips the critic (video_job.py skip_critic), so this
+  is for benchmarks and step 5's report; the writer's brief is what keeps live videos in scope.
+- Built (step 3): `models.scope_lines(ku, "video" | "questions" | "critic")`, "" for a unit without the fields, used
+  by `build_script_prompt` (so both storyboard paths and the snapshot picture program), the critique prompt, the
+  bank, question and video-question prompts; the picture and example planners get the objective and `excludes`
+  (their cache keys change only for planned units).
 - Question banks (`write_ku_bank`) get `objective` and `covers`, so pre-check items test this unit and not a
   sibling's.
 - Later, not in the first build: skip the prerequisite recap when the previous unit in the lecture's order is that
