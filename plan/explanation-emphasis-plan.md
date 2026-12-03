@@ -2,7 +2,10 @@
 
 Status (2026-12-03): steps 1-4 BUILT on branch `explanation-emphasis` (from `precheck-short` 7e3ceb31, which carries
 instructional-sequences and term-glossary): core dd9a1611, server 5e079bd7, pipeline 3d73b75a, mobile (this commit).
-Not pushed, not merged. Step 5 (live videos) waits for the user's OK. The mobile screen was checked in the web build
+Not pushed, not merged. Step 5 run 2026-12-03 on Probability Ch9 (runs/emphasis-prob, ku-clt-statement, L2, critic
+on): balanced 266 words / 110 s, intuition 255 / 111 s, formal 286 / 127 s, all "target"; critic 6/6/6 with VA 5-6
+for each. It found two bugs, both fixed with tests: an extra intuition snapshot in a part that ends on the wrong idea
+(ce90b1bc), and the over-band trim passing over the wrong idea's snapshot (any emphasis; next commit). The mobile screen was checked in the web build
 on the in-app mock (first visit, pick, continue into the check, next lecture preselected); not yet on a phone.
 
 ## What and why
