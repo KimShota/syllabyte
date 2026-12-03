@@ -641,6 +641,10 @@ def with_emphasis(seq: Sequence, emphasis: str) -> Sequence:
     for name, change in _EMPHASIS_PARTS[emphasis].items():
         brief, program, extra = _EMPHASIS_L3.get((emphasis, name), change) if seq.level == 3 else change
         part = parts[name]
+        if part.wrong_index() is not None:
+            # a part that stages the wrong idea ends on it, corrected at once in the next part: an extra snapshot here
+            # would put a line between the wrong idea and its correction (live run, 2026-12-03)
+            extra = 0
         parts[name] = replace(
             part,
             brief=f"{part.brief} {_esc(brief)}",

@@ -188,9 +188,15 @@ def test_an_emphasis_reaches_every_prompt_and_the_critic(level, ku, emphasis):
 
 
 def test_intuition_widens_the_intuition_and_formal_the_worked_steps():
-    plain, intuition, formal = (choose(2, KUS["concept-wrong"], emphasis=e) for e in ("balanced", "intuition", "formal"))
+    plain, intuition, formal = (choose(2, KUS["concept-none"], emphasis=e) for e in ("balanced", "intuition", "formal"))
     assert intuition.parts["initiate"].band[1] == plain.parts["initiate"].band[1] + 1
+    assert intuition.parts["deliver_1"].band[1] == plain.parts["deliver_1"].band[1] + 1
     assert intuition.parts["deliver_2"].band == plain.parts["deliver_2"].band
+    # a part that ends on the wrong idea gets no extra snapshot (its correction must come next); the next part does
+    wrong_plain, wrong_intuition = choose(2, KUS["concept-wrong"]), choose(2, KUS["concept-wrong"], emphasis="intuition")
+    assert wrong_intuition.parts["initiate"].band == wrong_plain.parts["initiate"].band
+    assert wrong_intuition.parts["deliver_1"].band[1] == wrong_plain.parts["deliver_1"].band[1] + 1
+    assert "MORE INTUITION" in wrong_intuition.parts["initiate"].brief
     assert formal.parts["deliver_2"].band[1] == plain.parts["deliver_2"].band[1] + 1
     assert formal.parts["initiate"] == plain.parts["initiate"] and formal.parts["end"] == plain.parts["end"]
     assert "essential equation or step" in intuition.parts["deliver_2"].brief
@@ -205,3 +211,22 @@ def test_formal_detail_at_level_three_justifies_steps_rather_than_adding_them():
 def test_an_unknown_emphasis_is_refused():
     with pytest.raises(ValueError, match="emphasis"):
         choose(2, emphasis="visual")
+
+
+@pytest.mark.parametrize("level,ku,emphasis", list(itertools.product((1, 2, 3), KUS, ("balanced", "intuition", "formal"))))
+def test_at_the_top_of_each_band_the_wrong_idea_is_still_corrected_at_once(level, ku, emphasis):
+    # the live run of 2026-12-03: intuition's extra snapshot in a part that ends on the wrong idea put a build line
+    # between it and its correction, which the line check refuses
+    seq = choose(level, KUS[ku], emphasis=emphasis)
+    snaps, k = [], 0
+    for p in PARTS:
+        for i in range(seq.parts[p].band[1]):
+            snaps.append({"name": f"s{k}", "caption": "c", "part": p, "wrong": (p, i) in seq.wrong_at(), "views": {}})
+            k += 1
+    plan, _, _ = sb.build_beats(snaps, seq)
+    for planned in (plan, storyboard.skeleton(seq)):
+        beats = [b for sp in planned for b in sp.beats]
+        for i, b in enumerate(beats):
+            if b.misconception:
+                after = [x for x in beats[i + 1:] if x.step != "predict"][0]
+                assert (after.speaker, after.step) == ("explainer", "feedback"), f"{seq.name}: {b.step} then {after.step}"
