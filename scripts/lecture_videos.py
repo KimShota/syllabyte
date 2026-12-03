@@ -59,13 +59,14 @@ def main() -> None:
     ap.add_argument("--level", type=int, default=2)
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--only", nargs="*")
+    ap.add_argument("--tag", default="", help="appended to the output folder's name, e.g. -v2")
     args = ap.parse_args()
 
     inp = json.loads((args.folder / "input.json").read_text())
     units = [UploadKU.model_validate(k) for k in json.loads((args.folder / "after.json").read_text())]
     if args.only:
         units = [u for u in units if u.id in args.only]
-    out = args.folder / f"videos-L{args.level}"
+    out = args.folder / f"videos-L{args.level}{args.tag}"
     out.mkdir(exist_ok=True)
     _, deck = read_deck(args.folder / inp["pdf"], args.folder / "work", args.folder.name)
     corpus = CourseCorpus(course_name=inp["course_name"], syllabus_path="", syllabus_text=inp["syllabus_text"], decks=[deck])

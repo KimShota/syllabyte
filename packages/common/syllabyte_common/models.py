@@ -131,6 +131,33 @@ def has_scope(ku: KnowledgeUnit) -> bool:
     return bool(ku.objective.strip() or ku.covers or ku.supporting or ku.excludes)
 
 
+# What "reached" means for a video, by unit type (plan/lecture-objectives-plan.md step 5: on Probability Ch9, 10 of 11
+# videos stopped short: a proof step asserted, an example's number never computed, a definition shown only by one
+# case, the answer to the viewer's pause given as a formula).
+_REACH = {
+    "reasoning": [
+        "state the result with its conditions (hypotheses) once, in the course's notation;",
+        "show every step of the argument the slides give, each on its own snapshot with its reason: a step the "
+        "objective needs is never only asserted (\"the variance of the mean is sigma squared over n\" needs its "
+        "why: independence, and the 1/n squared);",
+        "end the argument on its conclusion, said in words (\"so the sample mean converges to mu in probability\").",
+    ],
+    "application": [
+        "carry the worked example to its final answer: the number is computed and said aloud, and the condition the "
+        "method needs is checked;",
+    ],
+    "concept": [
+        "state the definition or result precisely once, in general and with its conditions (\"for every epsilon "
+        "greater than zero\"), not only through one example;",
+    ],
+}
+_REACH_ALL = [
+    "the line that answers the viewer's pause gives the result itself (the number, or the conclusion), not only how "
+    "to get it;",
+    "the end restates the objective's result, so the viewer leaves with it.",
+]
+
+
 def scope_lines(ku: KnowledgeUnit, use: Literal["video", "questions", "critic"]) -> str:
     """The unit's objective, what it covers, recalls and leaves to other units, worded for the brief that reads it
     (plan/lecture-objectives-plan.md L5). "" for a unit without them."""
@@ -148,10 +175,14 @@ def scope_lines(ku: KnowledgeUnit, use: Literal["video", "questions", "critic"])
         if covers:
             out.append(f"  covers (what this video teaches): {covers}")
         if supporting:
-            out.append(f"  supporting (recall each in one line at most; never teach it): {supporting}")
+            out.append(f"  supporting (recall each in one line at most: name it and use its result; never re-derive "
+                       f"or re-explain it, and never ask the viewer about it): {supporting}")
         if excludes:
             out.append(f"  excludes (other videos of this lecture teach these: leave them out, with at most one line "
                        f"pointing to them, e.g. \"that proof is its own video\"): {excludes}")
+        out.append("  reaching the objective (these come before \"key steps only\"; a viewer must be able to do the "
+                   "objective from what the video shows):")
+        out += [f"    - {rule}" for rule in _REACH.get(ku.unit_type or "", [])] + [f"    - {rule}" for rule in _REACH_ALL]
         return "\n".join(out) + "\n"
     if use == "questions":
         out = []
