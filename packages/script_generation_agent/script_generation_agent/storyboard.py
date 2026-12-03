@@ -88,61 +88,15 @@ def _b(speaker: str, step: str, does: str, **kw) -> BeatPlan:
     return BeatPlan(speaker, step, does, **kw)
 
 
-def skeleton(level: int, has_prereqs: bool = False) -> list[SegmentPlan]:
-    """The beat plan for a dialogue at `level` (1-3), the tutoring frame of prompts._DIALOGUE_FRAME made concrete."""
-    teaser = ("recaps the earlier idea this one builds on, in one plain sentence" if has_prereqs
-              else "hints at the surprising answer without giving it away")
-    plan = [
-        SegmentPlan("prepare", "prepare", [
-            _b("peer", "question", "The hook: a puzzled, deep question about the idea (why, how, what if).",
-               move="hook"),
-            _b("explainer", "build", f"Answers the hook briefly: {teaser}."),
-        ]),
-        SegmentPlan("initiate", "initiate", [
-            _b("peer", "question", "Asks what this is for, or why it matters."),
-            _b("explainer", "objective", "States what the viewer will be able to do after the video."),
-        ]),
-        SegmentPlan("deliver", "deliver_1", [
-            _b("explainer", "question", "Asks a question that invites the common wrong idea."),
-            _b("peer", "answer", "Gives that wrong idea, confidently: a misconception a student of this course "
-                                 "really has.", misconception=True, move="commit"),
-            _b("explainer", "feedback", "Says why it is wrong (the reason) and what holds instead."),
-            _b("peer", "build", "Takes the next step toward the right idea."),
-            _b("explainer", "build", "Completes the idea: states the key fact."),
-        ]),
-    ]
-    second = {
-        1: [
-            _b("explainer", "build", "Sets up the full worked example from the slides, naming its numbers."),
-            _b("peer", "question", "Asks how to do the first step.", move="followup"),
-            _b("explainer", "build", "Does the first step, naming each quantity as it is used."),
-            _b("peer", "question", "Asks why a later step works."),
-            _b("explainer", "feedback", "Gives the reason that step works."),
-            _b("explainer", "predict", "To the viewer: pause and guess the result of the last step."),
-            _b("peer", "build", "Gives the result: the answer to the predict line.", move="result"),
-        ],
-        2: [
-            _b("explainer", "build", "Sets up one worked example from the slides, naming its numbers."),
-            _b("peer", "question", "Asks why a key step works.", move="followup"),
-            _b("explainer", "feedback", "Gives the reason that step works."),
-            _b("explainer", "predict", "To the viewer: pause and guess the result of the next step."),
-            _b("peer", "build", "Gives the result: the answer to the predict line.", move="result"),
-            _b("explainer", "build", "Confirms it and ties it back to the idea."),
-        ],
-        3: [
-            _b("peer", "question", "Asks ONE 'what if': changes a condition from the slides.", move="followup"),
-            _b("peer", "answer", "A first guess at what happens, and it is wrong.", misconception=True),
-            _b("explainer", "predict", "To the viewer: pause and guess what really happens."),
-            _b("explainer", "feedback", "Says what really happens and why, refining the guess."),
-            _b("peer", "build", "Reasons it through one step further.", move="surprise"),
-            _b("explainer", "build", "States the conclusion: how the idea changes under that condition."),
-        ],
-    }[level]
-    plan.append(SegmentPlan("deliver", "deliver_2", second))
-    plan.append(SegmentPlan("end", "end", [
-        _b("peer", "check", "Restates the one big idea in their own words."),
-        _b("explainer", "check", "Confirms or sharpens it in one line."),
-    ]))
+def skeleton(level, has_prereqs: bool = False) -> list[SegmentPlan]:
+    """The beat plan for a dialogue, planned without snapshots: the video's instructional sequence (sequence.py; a
+    level 1-3 alone gets that level's default one) made concrete, its build lines the sequence's `fill`."""
+    from script_generation_agent.sequence import PARTS, PHASES, as_sequence, planned_lines
+
+    seq = as_sequence(level, has_prereqs)
+    plan = [SegmentPlan(PHASES[p], p, [_b(s.speaker, s.step, s.does, misconception=s.misconception, move=s.move)
+                                       for s in planned_lines(seq.parts[p])])
+            for p in PARTS]
     return _budget(plan)
 
 
@@ -949,8 +903,13 @@ def write_storyboard(
         raise ScriptValidationError(f"KU {ku.id} cites slides that don't resolve in the corpus: {ku.source_refs}")
     cast = load_cast()
     picture = picture or plan_picture(ku, model=model, manifest=manifest)
-    plan = with_phrases(skeleton(level, bool(prereq_titles)), ku.id + (focus or ""))
+    from script_generation_agent.sequence import choose
+
+    seq = choose(level, ku, has_prereqs=bool(prereq_titles))
+    _log(ku.id, [f"sequence {seq.name}: {seq.reason}"])
+    plan = with_phrases(skeleton(seq), ku.id + (focus or ""))
     system = storyboard_system_prompt(level, prereq_titles, explainer=cast.explainer.name, peer=cast.peer.name,
+                                      seq=seq,
                                       lexicon=lexicon_for_prompt(), example=_example(cast.explainer.name,
                                                                                      cast.peer.name, level,
                                                                                      picture.family),
@@ -978,7 +937,7 @@ def write_storyboard(
         for line in fix_slang(script, plan, (cast.explainer.name, cast.peer.name)):
             print(f"[storyboard] {ku.id}: {line}", file=sys.stderr, flush=True)
         script, off_trace = _traced(script, trace, ku.id)
-        found = validate_dialogue(script)
+        found = validate_dialogue(script, seq.refute)
         problems = [p for p in found if not _over_limit(p, script)]
         if len(problems) < len(found):
             print(f"[storyboard] {ku.id}: kept at {script.word_count} words, over the {DIALOGUE_MAX_WORDS}-word "
@@ -1007,13 +966,16 @@ def write_storyboard(
                               main=picture.main, trace=trace)
     segments, notes = align_lines(script, segments, trace, ku.id)
     script = match_lines(script, ku_id=ku.id, model=model, manifest=manifest, allowed=allowed, segments=segments,
-                         accept=lambda s: not [p for p in validate_dialogue(s) if not _over_limit(p, s)], notes=notes)
+                         accept=lambda s: not [p for p in validate_dialogue(s, seq.refute) if not _over_limit(p, s)],
+                         notes=notes)
     from animation_agent.visuals.calls import describe_script
 
     _log(ku.id, drop_false_cheers(script, describe_script(segments)))
     if on_lines_ready is not None:
         on_lines_ready(script)
-    return with_pictures(script, segments, ku_id=ku.id, allowed=allowed)
+    out = with_pictures(script, segments, ku_id=ku.id, allowed=allowed)
+    out.sequence = {"name": seq.name, "reason": seq.reason}
+    return out
 
 
 __all__ = ["BeatPlan", "SegmentPlan", "assemble", "finish", "fix_slang", "drop_false_cheers", "with_phrases", "match_lines", "mismatches",

@@ -48,7 +48,21 @@ class VideoGen(BaseModel):
     claims: list[ClaimGen]
 
 
-def video_prompt(ku: KnowledgeUnit, script: dict, slide_text: str, claim_segments: list[int], last_deliver: int, extra: str = "") -> str:
+def checkpoint_focus(ku: KnowledgeUnit, level: int | None) -> str:
+    """What the checkpoint asks at the viewer's level (plan/instructional-sequences-plan.md): every video ends on a
+    learner response, worded for its sequence's goal (sequence.CHECK). "" without a level."""
+    if level not in (1, 2, 3):
+        return ""
+    from script_generation_agent.sequence import CHECK
+
+    out = f" At this viewer's level (Level {level}) it asks {CHECK[level]}."
+    if (getattr(ku, "misconception", None) or "").strip():
+        out += f" One wrong option is this common misconception: {ku.misconception.strip()}"
+    return out
+
+
+def video_prompt(ku: KnowledgeUnit, script: dict, slide_text: str, claim_segments: list[int], last_deliver: int, extra: str = "",
+                 level: int | None = None) -> str:
     seg_lines = "\n".join(f"[segment {i} · {s['phase']}] {s['narration'] if 'narration' in s else ' '.join(b['narration'] for b in s['beats'])}" for i, s in enumerate(script["segments"]))
     return f"""A 70-second explainer video was made for this knowledge unit.
 
@@ -59,7 +73,7 @@ Narration by segment:
 {seg_lines}
 
 Write:
-1. checkpoint: a question about the main idea taught in segment {last_deliver} (the last deliver segment). The video pauses on it right after that segment.
+1. checkpoint: a question about the main idea taught in segment {last_deliver} (the last deliver segment). The video pauses on it right after that segment.{checkpoint_focus(ku, level)}
 2. next_session: a DIFFERENT question on the same idea, asked a day later to test memory. It must not reuse the checkpoint's wording or options.
 3. prove_it: one question a student who already knows this topic would answer correctly, but a student who does not would likely miss. It tests the core concept, not trivia.
 4. sentence_frame_template: ONE sentence that captures the core idea, with exactly two blanks written as ___ (three underscores). sentence_frame_answers: the two words/phrases that fill them, in order.
@@ -89,7 +103,7 @@ def claim_segments_of(script: dict) -> list[int]:
 
 def generate_video_gen(
     ku: KnowledgeUnit, script: dict, manifest_ui: dict, material: tuple[str, list[dict]], *, model: str, critic_model: str,
-    manifest: RunManifest, log: Log = print,
+    manifest: RunManifest, log: Log = print, level: int | None = None,
 ) -> tuple[VideoGen, list[dict]]:
     """The video's three questions, sentence frame and one claim per deliver/end segment, written from the slides and
     checked by a critic pass (flags are returned, not fatal). Raises ValueError if the claims or the frame are unusable."""
@@ -100,7 +114,8 @@ def generate_video_gen(
         for _ in range(2):
             g = structured(
                 schema=VideoGen,
-                content=[text_block(video_prompt(ku, script, material[0], claim_segments, last_deliver, extra)), *material[1]],
+                content=[text_block(video_prompt(ku, script, material[0], claim_segments, last_deliver, extra, level)),
+                         *material[1]],
                 system=ITEM_SYSTEM, stage="ui_video_items", ku_id=ku.id, model=model, max_tokens=16000, manifest=manifest,
             )
             # keep the first claim per wanted segment; drop claims for other segments

@@ -116,8 +116,11 @@ def critique_storyboard(
     rewritten: the score is recorded, so quality can be tracked without the video waiting for a second round."""
     from syllabyte_common.cast import load_cast
 
+    from script_generation_agent.sequence import choose
+
     cast = load_cast()
-    system = storyboard_critique_system_prompt(level, explainer=cast.explainer.name, peer=cast.peer.name)
+    system = storyboard_critique_system_prompt(level, explainer=cast.explainer.name, peer=cast.peer.name,
+                                               seq=choose(level, ku))
     score = critique(script, corpus, ku, model=model, manifest=manifest, system=system,
                      stage=f"critique_storyboard_l{level}")
     return CritiqueResult(ku_id=ku.id, rounds=[score], passed=score.min_score >= CRITIQUE_THRESHOLD)
@@ -144,13 +147,16 @@ def write_script_with_critique(
     result = CritiqueResult(ku_id=ku.id)
     extra_instruction = ""
     script: Script | None = None
-    system = CRITIQUE_SYSTEM_PROMPT if level is None else critique_system_prompt(level)
+    from script_generation_agent.sequence import choose
+
+    system = CRITIQUE_SYSTEM_PROMPT if level is None else critique_system_prompt(level, choose(level, ku))
     stage = "critique" if level is None else f"critique_l{level}"
     if style == "dialogue":
         from syllabyte_common.cast import load_cast
 
         cast = load_cast()
-        system = dialogue_critique_system_prompt(level or 2, explainer=cast.explainer.name, peer=cast.peer.name)
+        system = dialogue_critique_system_prompt(level or 2, explainer=cast.explainer.name, peer=cast.peer.name,
+                                                 seq=choose(level or 2, ku, has_prereqs=bool(prereq_titles)))
         stage = f"critique_dialogue_l{level}"
 
     if visuals == "templates":

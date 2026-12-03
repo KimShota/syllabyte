@@ -80,7 +80,7 @@ def run_video_job(
         text, images = slides_material(slides)
         return generate_video_gen(
             ku, script, {"checkpoint_times": {"segment_idx": checkpoint_segment_index(script)}}, (with_correction(ku, text), images),
-            model=model, critic_model=critic_model, manifest=manifest, log=log,
+            model=model, critic_model=critic_model, manifest=manifest, log=log, level=level,
         )
 
     pool = ThreadPoolExecutor(max_workers=1)

@@ -72,22 +72,24 @@ class TestPrompts:
 
     def test_the_level_shapes_language_objective_and_the_second_deliver_segment(self):
         l1, l2, l3 = (level_system_prompt(n, ["Earlier idea"]) for n in (1, 2, 3))
-        assert "plain, everyday words" in l1 and "simple analogy" in l1 and "Remember/Understand" in l1 and "FULL, step-by-step worked example" in l1
-        assert "short gloss" in l2 and "Apply/Analyze" in l2 and "ONE worked example" in l2
-        assert "comparatively" in l3 and "Evaluate/Create" in l3 and '"what if" question' in l3 and "do not walk through a worked example" in l3
+        assert "Plain, everyday words" in l1 and "analogy" in l1 and "Remember/Understand" in l1 and "FULL, step-by-step worked example" in l1
+        assert "short gloss" in l2 and "Apply/Analyze" in l2 and "ONE worked example" in l2 and "work out one step" in l2
+        # Level 3 keeps short worked reasoning (plan/instructional-sequences-plan.md D3), never an open "what if"
+        assert "Comparative framing" in l3 and "Evaluate/Create" in l3 and '"what if"' in l3 and "2-3 key steps" in l3
+        assert all("open with the video's goal" in p for p in (l1, l2, l3))
 
     def test_only_level_one_recaps_the_prerequisite_and_only_when_there_is_one(self):
         assert "builds on “Earlier idea”: recap it" in level_system_prompt(1, ["Earlier idea"])
         assert "builds on nothing earlier in the course, so do not add a recap" in level_system_prompt(1, [])
         assert level_system_prompt(2, ["Earlier idea"]) == level_system_prompt(2, [])
-        assert "Do not recap" in level_system_prompt(2) and "Do not recap" in level_system_prompt(3)
+        assert "No recap of earlier ideas" in level_system_prompt(2) and "No recap" in level_system_prompt(3)
 
     @pytest.mark.parametrize("level", [1, 2, 3])
     def test_the_critic_judges_appropriateness_against_the_level(self, level):
         p = critique_system_prompt(level)
         assert p.startswith(CRITIQUE_SYSTEM_PROMPT) and f"Level {level}" in p
-        assert "Judge learner_appropriateness against that level" in p
-        assert ("missing worked example" in p) and ("'what if' question" in critique_system_prompt(3))
+        assert "Judge learner_appropriateness and pedagogical_coherence against that" in p
+        assert {1: "FULL worked example", 2: "left for the viewer", 3: "SHORT worked reasoning"}[level] in p
 
 
 class FakeLLM:

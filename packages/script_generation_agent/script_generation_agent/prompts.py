@@ -9,6 +9,7 @@ Microlearning paper's CLT-bLM model.
 
 from __future__ import annotations
 
+from script_generation_agent.sequence import L1_NUMBER_EXAMPLE, LANGUAGE, Sequence, as_sequence
 from syllabyte_common.models import KnowledgeUnit, with_correction
 
 _INTRO = """\
@@ -35,6 +36,22 @@ one specific visual.
 easy to remember.
 
 """
+
+# The same structure, opening with the goal (plan/instructional-sequences-plan.md): for the level and dialogue prompts.
+# The original prompt (SCRIPT_SYSTEM_PROMPT, no level) keeps the hook.
+_STRUCTURE_GOAL = _STRUCTURE_FULL.replace(
+    """  1. PREPARE (phase="prepare"): a punchy 1-sentence hook that activates \
+prior knowledge or poses the question this video answers. This is the \
+first ~2 seconds — it must grab attention immediately, short-form style.
+  2. INITIATE (phase="initiate"): state the learning objective in plain \
+language — what will the viewer be able to do/understand after this video?
+""", """  1. PREPARE (phase="prepare"): open with the video's goal in one short \
+sentence, so the viewer knows what it is about and what they will be able \
+to do after it; then the case, problem or challenge it works on.
+  2. INITIATE (phase="initiate"): get the viewer thinking about it before \
+the explanation: the intuition, a predicted approach or a chosen strategy.
+""")
+assert _STRUCTURE_GOAL != _STRUCTURE_FULL
 
 _HARD_FULL = """\
 Hard constraints (a script that violates these will be rejected by an \
@@ -141,33 +158,45 @@ Write the 5-segment CLT-bLM script for this Knowledge Unit now.
 
 LEVEL_NAMES = {1: "Foundations", 2: "Core", 3: "Advanced"}
 
+# How the lines talk and what the objective is, by level. What each segment does is the video's instructional
+# sequence (sequence.py: plan/instructional-sequences-plan.md), added after this by level_brief.
 LEVEL_BRIEF = {
     1: """\
 This viewer is new to the idea (Level 1, Foundations). In every segment:
-  - Use plain, everyday words. Define every technical term the moment you first use it, in the same sentence. Use \
-one simple analogy to make the idea concrete.
+  - """ + LANGUAGE[1] + """
   - The objective (initiate) is at Remember/Understand level: what the viewer will be able to describe or explain.
   - {prereq_line}
-  - The second DELIVER segment is a FULL, step-by-step worked example from the slides: one small step per beat, \
-naming each quantity as you use it.
 """,
     2: """\
 This viewer has the core of the idea (Level 2, Core). In every segment:
-  - Use the course's terms, with a short gloss the first time a key term appears. No analogy unless it saves time.
+  - """ + LANGUAGE[2] + """
   - The objective (initiate) is at Apply/Analyze level: what the viewer will be able to use or compare.
-  - Do not recap earlier ideas.
-  - The second DELIVER segment is ONE worked example from the slides with the key steps only.
 """,
     3: """\
 This viewer already knows the basics (Level 3, Advanced). In every segment:
-  - Use precise terms without glossing the basics. Frame the idea comparatively: how it differs from, or limits, \
-a naive reading.
-  - The objective (initiate) is at Evaluate/Create level: what the viewer will be able to judge or predict.
-  - Do not recap earlier ideas and do not walk through a worked example.
-  - The second DELIVER segment poses ONE "what if" question (change a condition from the slides and ask what \
-happens), then reasons through it.
+  - """ + LANGUAGE[3] + """
+  - The objective (initiate) is at Evaluate/Create level: what the viewer will be able to judge or justify.
 """,
 }
+
+# The monologue script's second deliver segment (level_system_prompt; dialogues take theirs from the sequence).
+MONOLOGUE_SECOND_DELIVER = {
+    1: "The second DELIVER segment is a FULL, step-by-step worked example: one small step per beat, each named by "
+       "what it is for, naming each quantity as you use it. " + L1_NUMBER_EXAMPLE,
+    2: "The second DELIVER segment is ONE worked example from the slides with the key steps only; ask the viewer to "
+       "work out one step before you show it.",
+    3: "The second DELIVER segment poses ONE \"what if\" (change a condition from the slides) and settles it with "
+       "short worked reasoning: 2-3 key steps, never left open.",
+}
+
+
+def level_brief(level: int | Sequence, prereq_line: str, *, explainer: str = "the explainer",
+                peer: str = "the peer") -> str:
+    """The viewer's level for a dialogue prompt: how the lines talk, the objective, and what each segment does in
+    the video's instructional sequence (a level alone gets that level's default sequence)."""
+    seq = as_sequence(level)
+    return LEVEL_BRIEF[seq.level].format(prereq_line=prereq_line) + seq.brief(explainer=explainer, peer=peer)
+
 
 _LEVEL_RULES = """\
 Every sentence is something a teacher says about the idea. Never narrate the animation ("a ruler slides in", \
@@ -189,8 +218,8 @@ def level_system_prompt(level: int, prereq_titles: list[str] | None = None) -> s
         if prereqs
         else "This idea builds on nothing earlier in the course, so do not add a recap."
     )
-    brief = LEVEL_BRIEF[level].format(prereq_line=prereq_line)
-    return _INTRO + _STRUCTURE_FULL + _HARD_FULL + "The viewer's level\n" + brief + "\n" + _LEVEL_RULES + _LEVEL_BEATS_AND_VISUALS
+    brief = LEVEL_BRIEF[level].format(prereq_line=prereq_line) + "  - " + MONOLOGUE_SECOND_DELIVER[level] + "\n"
+    return _INTRO + _STRUCTURE_GOAL + _HARD_FULL + "The viewer's level\n" + brief + "\n" + _LEVEL_RULES + _LEVEL_BEATS_AND_VISUALS
 
 
 CRITIQUE_SYSTEM_PROMPT = """\
@@ -220,19 +249,14 @@ specific — cite the segment (by phase), the beat number, and what's wrong.
 """
 
 
-LEVEL_CRITIQUE_NOTE = {
-    1: "plain words with every technical term defined on first use, one simple analogy, and a full step-by-step worked example",
-    2: "the course's terms with a short gloss, no recap, and one worked example with the key steps",
-    3: "precise terms and comparative framing, no recap and no worked example: the second deliver segment poses and reasons through a 'what if' question",
-}
-
-
-def critique_system_prompt(level: int) -> str:
+def critique_system_prompt(level: int, seq: Sequence | None = None) -> str:
+    """The critic, told the viewer's level and what the video's instructional sequence asks for (sequence.py)."""
+    seq = seq or as_sequence(level)
     return CRITIQUE_SYSTEM_PROMPT + f"""\
 
-This script is written for a Level {level} ({LEVEL_NAMES[level]}) viewer: {LEVEL_CRITIQUE_NOTE[level]}. Judge \
-learner_appropriateness against that level, and do not penalize what the level asks for (for Level 3, the \
-missing worked example).
+This script is written for a Level {level} ({LEVEL_NAMES[level]}) viewer, as the {seq.name} sequence: \
+{seq.critique}. Judge learner_appropriateness and pedagogical_coherence against that, and do not penalize what the \
+sequence asks for or leaves out.
 """
 
 
@@ -308,33 +332,11 @@ happens to the second vector?").
   objective - {explainer} states what the viewer will be able to do.
 `misconception` is false on every beat except a wrong answer by {peer}.
 
-How the phases use the frame:
-  1. PREPARE: {peer} opens with the hook: a puzzled deep question (step "question"), or a confident wrong intuition \
-(step "answer", misconception true) that the video corrects.
-  2. INITIATE: {explainer} states the objective (step "objective"). {peer} may first ask what this is for (step \
-"question").
-  3. First DELIVER: one full cycle around a misconception: a question, {peer}'s wrong answer (misconception true), \
-then in the VERY NEXT beat {explainer}'s feedback saying why it is wrong and what holds instead (only a predict \
-line may come between), then build. Keep \
-both the wrong idea and its correction within what the slides support.
-  4. Second DELIVER: {second_deliver}
-  5. END: {peer} restates the one big idea in their own words (step "check"), then {explainer} confirms or sharpens \
-it in one line (step "check").
+{phases}
 Exactly one beat in the two DELIVER segments is a "predict" line, placed right before the beat that shows the answer.
 Keep it a conversation: both characters speak in every DELIVER segment, and nobody speaks more than 3 beats in a row.
 
 """
-
-DIALOGUE_SECOND_DELIVER = {
-    1: "the full step-by-step worked example from the slides, one small step per beat (step \"build\"), naming each "
-       "quantity as it is used. {peer} asks how to do the first step and why one later step works (step "
-       "\"question\") — two questions, not one before every step, or the script runs over the word limit.",
-    2: "one worked example from the slides, key steps only. At least once {peer} asks why a step works (step "
-       "\"question\") and {explainer} gives the reason (step \"feedback\").",
-    3: "{peer} poses ONE \"what if\" (change a condition from the slides; step \"question\"), offers a first guess "
-       "(step \"answer\"; misconception true if it is wrong) that {explainer} refines with the reason in the very next "
-       "beat (step \"feedback\"), and they reason it through (step \"build\"). No worked example.",
-}
 
 _DIALOGUE_SLANG = """\
 Gen-Z voice
@@ -390,6 +392,7 @@ _DIALOGUE_BEATS_AND_VISUALS = (
 
 def dialogue_system_prompt(
     level: int, prereq_titles: list[str] | None, *, explainer: str, peer: str, lexicon: str,
+    seq: Sequence | None = None,
 ) -> str:
     """The level prompt, written as a dialogue between `explainer` and `peer` (the characters' names)."""
     prereqs = "; ".join(f"“{t}”" for t in prereq_titles or [])
@@ -400,11 +403,11 @@ def dialogue_system_prompt(
         else "This idea builds on nothing earlier in the course, so do not add a recap."
     )
     names = {"explainer": explainer, "peer": peer}
-    second = DIALOGUE_SECOND_DELIVER[level].format(**names)
+    seq = seq or as_sequence(level, bool(prereq_titles))
     return (
-        _DIALOGUE_INTRO + _STRUCTURE_FULL + _DIALOGUE_HARD
+        _DIALOGUE_INTRO + _STRUCTURE_GOAL + _DIALOGUE_HARD
         + "The viewer's level\n" + LEVEL_BRIEF[level].format(prereq_line=prereq_line) + "\n"
-        + _DIALOGUE_FRAME.format(second_deliver=second, **names)
+        + _DIALOGUE_FRAME.format(phases="How the phases use the frame. " + seq.brief(**names), **names)
         + _DIALOGUE_SLANG.format(lexicon=lexicon, **names)
         + _DIALOGUE_LEVEL_RULES
         + _DIALOGUE_BEATS_AND_VISUALS.format(**names)
@@ -421,15 +424,18 @@ beat is teaching, not an error — do not flag it as unsupported. Flag it only i
 late, or is itself wrong, or if the wrong idea is presented as true anywhere.
   - pedagogical_coherence: every correction explains WHY (a bare "no, that's wrong" is an issue); {peer}'s \
 questions are deep (why / how / what if / compare), not filler; the predict line comes right before its answer; \
-{peer} restates the idea at the end. Score <=5 if the misconception is never corrected with a reason.
+{peer} restates the idea at the end.{refute}
   - learner_appropriateness: slang only from the casual phrases, never in place of a course term, never in a \
 definition, formula or the recap, and never mocking the wrong answer; the lines stay easy to follow for a viewer \
 whose first language is not English.
 """
 
 
-def dialogue_critique_system_prompt(level: int, *, explainer: str, peer: str) -> str:
-    return critique_system_prompt(level) + DIALOGUE_CRITIQUE_NOTE.format(explainer=explainer, peer=peer)
+def dialogue_critique_system_prompt(level: int, *, explainer: str, peer: str, seq: Sequence | None = None) -> str:
+    seq = seq or as_sequence(level)
+    refute = " Score <=5 if the misconception is never corrected with a reason." if seq.refute else ""
+    return critique_system_prompt(level, seq) + DIALOGUE_CRITIQUE_NOTE.format(explainer=explainer, peer=peer,
+                                                                                refute=refute)
 
 
 # --------------------------------------------------------------------------
@@ -628,7 +634,8 @@ def picture_brief(family: str | None, templates: list[str]) -> str:
 
 def storyboard_system_prompt(level: int, prereq_titles: list[str] | None, *, explainer: str, peer: str,
                              lexicon: str, example: str, frame: str = "dialogue",
-                             templates: list[str] | None = None, family: str | None = None) -> str:
+                             templates: list[str] | None = None, family: str | None = None,
+                             seq: Sequence | None = None) -> str:
     """`templates` (the KU's picture plan: picture_plan.PicturePlan.templates) limits the cards the writer sees;
     None shows every template."""
     from animation_agent.visuals.specs import template_cards
@@ -642,7 +649,8 @@ def storyboard_system_prompt(level: int, prereq_titles: list[str] | None, *, exp
     return (
         _DIALOGUE_INTRO
         + _STORYBOARD_TASK.format(min_words=DIALOGUE_MIN_WORDS, max_words=DIALOGUE_MAX_WORDS, **names)
-        + "The viewer's level\n" + LEVEL_BRIEF[level].format(prereq_line=prereq_line) + "\n"
+        + "The viewer's level\n"
+        + level_brief(seq or as_sequence(level, bool(prereq_titles)), prereq_line, **names) + "\n"
         + _DIALOGUE_LEVEL_RULES.replace("Give the video a `colour_key`", "As above, give the video a `colour_key`")
         + _STORYBOARD_SLANG.format(lexicon=lexicon)
         + _STORYBOARD_DRAWING.replace("{picture}", picture_brief(family, templates or [])
@@ -659,17 +667,17 @@ STORYBOARD_CRITIQUE_NOTE = """\
 
 This script is a dialogue between {explainer} (the explainer) and {peer} (a peer who is learning the idea), on \
 the five-step tutoring frame: question -> the peer's answer -> the explainer's feedback -> building the answer \
-together -> the peer restating it. Its beat plan (who speaks, each line's step, where the misconception and the \
-predict line sit) was fixed by design: judge what each line says, not the plan. Each beat's `visual` is generated \
+together -> the peer restating it. Its beat plan (who speaks, each line's step, where a misconception and the \
+predict line sit, if any) was fixed by design: judge what each line says, not the plan. Each beat's `visual` is generated \
 from its `draw` calls, so it says exactly what is drawn: judge the picture by it, and ignore the calls' syntax.
 """
 
 
-def storyboard_critique_system_prompt(level: int, *, explainer: str, peer: str) -> str:
+def storyboard_critique_system_prompt(level: int, *, explainer: str, peer: str, seq: Sequence | None = None) -> str:
     """The critic for storyboards: SHARED_RUBRIC (the writer's rubric) in place of the older dialogue rules."""
     base = CRITIQUE_SYSTEM_PROMPT
     head = base[: base.index("  - pedagogical_coherence:")]
     tail = base[base.index("List every concrete issue"):]
     return (head + SHARED_RUBRIC + "\n" + tail
-            + critique_system_prompt(level)[len(CRITIQUE_SYSTEM_PROMPT):]
+            + critique_system_prompt(level, seq)[len(CRITIQUE_SYSTEM_PROMPT):]
             + STORYBOARD_CRITIQUE_NOTE.format(explainer=explainer, peer=peer))

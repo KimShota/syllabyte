@@ -18,9 +18,9 @@ storyboard the pipeline would reject. {explainer} and {peer} are the cast's name
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from script_generation_agent.storyboard_example import SEGMENT_KEYS
+from script_generation_agent.storyboard_example import SEGMENT_KEYS, goal_first
 
 
 @dataclass(frozen=True)
@@ -91,7 +91,7 @@ BOXES = {
          "Pause: how many calls does fib(3) make in all?"),
         ("b5_peer_build",
          ['g.highlight(nodes=["r", "a", "b", "c", "d"], colour="BLUE")'],
-         "Five calls: fib(3), fib(2), fib(0), and fib(1) twice."),
+         "That makes five calls: fib(3), fib(2), fib(0), and fib(1) twice."),
         ("b6_explainer_build",
          ['g.highlight(nodes=["b", "c"], colour="ORANGE")'],
          "Yes, and the repeats are why plain recursion gets slow as n grows."),
@@ -885,6 +885,11 @@ MODULES: dict[str, Module] = {m.name: m for m in (
            "Dijkstra's algorithm: settling the closest node first, and a detour that beats the direct edge",
            GRAPH_ALGOS, GRAPH_ALGOS_RULES),
 )}
+
+
+# The examples were written hook-first; every video now opens with its goal (sequence.py), so each is reordered to
+# the goal-first Level 2 plan (storyboard_example.goal_first).
+MODULES = {n: replace(m, example=goal_first(m.example)) if m.example is not None else m for n, m in MODULES.items()}
 
 
 def module_for(family: str | None) -> Module | None:

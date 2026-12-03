@@ -80,6 +80,15 @@ class KnowledgeUnit(BaseModel):
     short_worthiness_reason: str
     # what the slides state on this that is false (a slip, a missing condition) and what holds instead; "" when nothing
     correction: str = ""
+    # What the video's instructional sequence is chosen from (plan/instructional-sequences-plan.md;
+    # script_generation_agent/sequence.py). None: not known (a KU extracted before these existed).
+    # concept: a definition, theorem or relationship (why it holds); procedure: an algorithm or method (how to run it)
+    kind: Literal["concept", "procedure"] | None = None
+    # a wrong idea students of this course really have about it, and what holds instead; "" when it has none worth
+    # staging (then no video stages one)
+    misconception: str | None = None
+    # another method or idea it is naturally compared with (e.g. "linear search"); "" when none
+    alternative: str | None = None
 
 
 def with_correction(ku: KnowledgeUnit, material: str) -> str:
@@ -227,6 +236,9 @@ class TemplatedDialogueSegment(DialogueSegment):
 class TemplatedDialogueScript(DialogueScript):
     segments: list[TemplatedDialogueSegment]
     visuals: Literal["templates"]
+    # the instructional sequence it was written to (script_generation_agent/sequence.py): {"name", "reason"}; empty
+    # for scripts written before sequences existed
+    sequence: dict[str, str] = Field(default_factory=dict)
 
 
 def load_script(json_text: str) -> Script:

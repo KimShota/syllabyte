@@ -66,7 +66,7 @@ def test_the_plan_passes_the_dialogue_checks_by_construction(level, prereqs):
 
 def test_every_planned_beat_is_a_required_field():
     data = example_board().model_dump()
-    del data["deliver_1"]["b3_explainer_feedback"]
+    del data["deliver_1"]["b1_explainer_feedback"]
     with pytest.raises(ValidationError):
         storyboard.storyboard_model(storyboard.skeleton(2)).model_validate(data)
 
@@ -99,20 +99,20 @@ def test_each_level_gets_its_own_example():
 def test_slang_goes_where_the_plan_says():
     plan = storyboard.skeleton(2)
     script = storyboard.assemble(example_board(plan), plan, KU)
-    hook = script.segments[0].beats[0]
+    hook = script.segments[0].beats[1]  # the goal opens the video; the peer's hook comes next
     hook.narration = "How does a program find one number in a list?"
-    script.segments[2].beats[1].narration = "Just one: we jump straight to seven."  # a second slot loses its phrase
+    script.segments[1].beats[1].narration = "Just one: we jump straight to seven."  # a second slot loses its phrase
     script.segments[4].beats[0].narration = "No cap, linear search checks each cell once."  # a check line
     log = storyboard.fix_slang(script, plan)
     assert hook.narration.startswith("Lowkey, how does") and find_slang(hook.narration)
     assert script.segments[4].beats[0].narration == "Linear search checks each cell once."
-    assert script.segments[2].beats[1].narration == "Just one: we jump straight to seven."  # minimum reached
+    assert script.segments[1].beats[1].narration == "Just one: we jump straight to seven."  # minimum reached
     assert len(log) == 2
     named = storyboard.assemble(example_board(plan), plan, KU)
-    named.segments[0].beats[0].narration = "Peter, how does a program find one number?"
-    named.segments[2].beats[1].narration = "Just one: we jump straight to seven."
+    named.segments[0].beats[1].narration = "Peter, how does a program find one number?"
+    named.segments[1].beats[1].narration = "Just one: we jump straight to seven."
     storyboard.fix_slang(named, plan, ("Peter", "Stewie"))
-    assert named.segments[0].beats[0].narration == "Lowkey, Peter, how does a program find one number?"
+    assert named.segments[0].beats[1].narration == "Lowkey, Peter, how does a program find one number?"
 
 
 # --------------------------------------------------------------------------
@@ -157,7 +157,7 @@ def test_mechanical_problems_are_fixed_in_code():
 def test_what_code_cannot_fix_goes_to_one_call_then_is_dropped(monkeypatch):
     plan = storyboard.skeleton(2)
     board = example_board(plan)
-    board.deliver_1.b4_peer_build.draw = ["lst.scan(index=9, target=7)"]  # outside the list
+    board.deliver_1.b2_peer_build.draw = ["lst.scan(index=9, target=7)"]  # outside the list
     script = storyboard.assemble(board, plan, KU)
     calls = []
 
@@ -165,20 +165,20 @@ def test_what_code_cannot_fix_goes_to_one_call_then_is_dropped(monkeypatch):
         calls.append(kw["stage"])
         assert "index 9 is outside" in kw["content"][0]["text"]
         beats = [{"draw": list(b.draw)} for b in script.segments[2].beats]
-        beats[3]["draw"] = ["lst.scan(index=3, target=7)"]
+        beats[1]["draw"] = ["lst.scan(index=3, target=7)"]
         return storyboard._Fixes.model_validate({"segments": [{"segment_index": 2, "beats": beats}]})
 
     monkeypatch.setattr(storyboard, "structured", fake)
     done = storyboard.finish(script, ku_id="ku-x")
-    assert calls == ["storyboard_fix"] and done.segments[2].beats[3].draw == ["lst.scan(index=3, target=7)"]
-    assert done.segments[2].beats[3].visual.startswith("Pointer i moves to the cell holding 7")
+    assert calls == ["storyboard_fix"] and done.segments[2].beats[1].draw == ["lst.scan(index=3, target=7)"]
+    assert done.segments[2].beats[1].visual.startswith("Pointer i moves to the cell holding 7")
 
     def broken(**kw):
         raise RuntimeError("down")
 
     monkeypatch.setattr(storyboard, "structured", broken)
     dropped = storyboard.finish(storyboard.assemble(board, plan, KU), ku_id="ku-x")
-    assert dropped.segments[2].beats[3].draw == []
+    assert dropped.segments[2].beats[1].draw == []
     assert check_script(script_segments(dropped)) == []
 
 
@@ -271,6 +271,6 @@ def test_taking_a_phrase_out_never_breaks_the_line(line, phrase, expected):
 def test_a_phrase_off_its_slot_stays_unless_the_step_forbids_it():
     plan = storyboard.skeleton(2)
     script = storyboard.assemble(example_board(plan), plan, KU)
-    script.segments[2].beats[3].narration = "Wait, for real? So we keep checking until it matches."  # a build line
+    script.segments[2].beats[1].narration = "Wait, for real? So we keep checking until it matches."  # a build line
     assert storyboard.fix_slang(script, plan) == []
-    assert script.segments[2].beats[3].narration == "Wait, for real? So we keep checking until it matches."
+    assert script.segments[2].beats[1].narration == "Wait, for real? So we keep checking until it matches."

@@ -21,9 +21,9 @@ def _slots(plan):
 
 
 def _snapshot_plan(level):
-    snaps = [{"name": f"s{k}", "caption": f"step {k}", "part": p, "wrong": p == "deliver_1" and k == 3, "views": {}}
-             for k, p in enumerate(["prepare", "initiate", "deliver_1", "deliver_1", "deliver_1", "deliver_2",
-                                    "deliver_2", "deliver_2", "end"])]
+    snaps = [{"name": f"s{k}", "caption": f"step {k}", "part": p, "wrong": p == "initiate" and k == 2, "views": {}}
+             for k, p in enumerate(["prepare", "initiate", "initiate", "deliver_1", "deliver_1", "deliver_1",
+                                    "deliver_2", "deliver_2", "deliver_2", "end"])]
     return sb.build_beats(snaps, level)[0]
 
 
@@ -72,15 +72,16 @@ def test_over_a_course_no_phrase_takes_over(make, level):
 def test_the_slots_mark_learning_moments_not_only_questions(make):
     for level in (1, 2, 3):
         moves = [b.move for b in _slots(make(level))]
-        assert moves[:2] == ["hook", "commit"] and "followup" in moves
+        assert moves[0] == "hook" and "followup" in moves
+        assert ("commit" in moves) == (level > 1)  # Level 1 states no wrong idea with confidence
     assert "result" in [b.move for b in _slots(make(2))]  # the peer reacting to the answer, not asking
 
 
 def test_the_writer_is_told_which_phrase_goes_where():
     plan = storyboard.with_phrases(storyboard.skeleton(2), "ku-x")
-    hook = plan[0].beats[0]
+    hook = plan[0].beats[1]  # the goal opens the video; the peer's hook follows it
     assert hook.phrase and f'Casual phrase here: "{hook.phrase}"' in storyboard._describe(hook)
-    assert "Casual phrase" not in storyboard._describe(plan[1].beats[1])  # the objective
+    assert "Casual phrase" not in storyboard._describe(plan[0].beats[0])  # the objective
 
 
 def test_a_misconception_clip_gets_its_own_phrases():
@@ -167,8 +168,8 @@ def test_a_slot_using_another_phrase_is_logged_not_rewritten():
 
     plan = storyboard.with_phrases(storyboard.skeleton(2), "ku-x")
     script = storyboard.assemble(example_board(plan), plan, KU)
-    hook = script.segments[0].beats[0]
-    other = next(p for p in slang.for_move("hook") if p != plan[0].beats[0].phrase)
+    hook = script.segments[0].beats[1]
+    other = next(p for p in slang.for_move("hook") if p != plan[0].beats[1].phrase)
     hook.narration = storyboard._add_phrase("How does a program find one number?", other, closer=False)
     before = hook.narration
     assert any("but uses" in line for line in storyboard.fix_slang(script, plan)) and hook.narration == before
@@ -231,7 +232,7 @@ def test_a_cheer_on_the_wrong_idea_or_a_corrected_line_is_taken_out():
 
     plan = storyboard.skeleton(2)
     script = storyboard.assemble(example_board(plan), plan, KU)
-    wrong = script.segments[2].beats[1]  # the wrong idea
+    wrong = script.segments[1].beats[1]  # the wrong idea (the predicted approach)
     wrong.narration = "Just one: we jump straight to seven. That tracks."
     k = next(i for i, b in enumerate(plan[3].beats) if b.move == "result")
     result, after = script.segments[3].beats[k], script.segments[3].beats[k + 1]
@@ -249,5 +250,5 @@ def test_the_checker_rejects_a_cheer_on_the_wrong_idea():
 
     plan = storyboard.skeleton(2)
     script = storyboard.assemble(example_board(plan), plan, KU)
-    script.segments[2].beats[1].narration = "That tracks: we jump straight to seven."
+    script.segments[1].beats[1].narration = "That tracks: we jump straight to seven."
     assert any("cheers it" in p for p in validate_dialogue(script))

@@ -39,10 +39,11 @@ def _segments():
     filler = " ".join(["the vector keeps its direction"] * 2)
     return [
         {"phase": "prepare", "source_refs": REF, "beats": [
+            beat("By the end you can say what an eigenvector is and find its eigenvalue.", "explainer", "objective"),
             beat("Peter, why do some vectors never turn when the matrix hits them?", "peer", "question"),
         ]},
         {"phase": "initiate", "source_refs": REF, "beats": [
-            beat("By the end you can say what an eigenvector is and find its eigenvalue.", "explainer", "objective"),
+            beat("Watch two arrows: one turns, and one stays on its own line.", "explainer", "build"),
         ]},
         {"phase": "deliver", "source_refs": REF, "beats": [
             beat("Okay so what does the matrix do to a vector, lowkey?", "explainer", "question"),
@@ -96,10 +97,19 @@ def test_misconception_must_be_corrected_next():
     assert not any("misconception" in p for p in _with(predict_between))
 
 
-def test_first_deliver_needs_a_misconception():
-    def drop(segs):
-        segs[2]["beats"][1]["misconception"] = False
-    assert any("needs the peer's misconception" in p for p in _with(drop))
+def test_a_misconception_is_required_or_forbidden_by_the_sequence():
+    segments = copy.deepcopy(_segments())
+    segments[2]["beats"][1]["misconception"] = False
+    dropped = make_script(segments=segments)
+    assert any("needs the peer's misconception" in p for p in validate_dialogue(dropped, True))
+    assert validate_dialogue(dropped, False) == [] and validate_dialogue(dropped) == []
+    assert any("stages no wrong idea" in p for p in validate_dialogue(make_script(), False))
+
+
+def test_the_video_opens_with_its_goal():
+    def hook_first(segs):
+        segs[0]["beats"].reverse()
+    assert any("must open with the video's goal" in p for p in _with(hook_first))
 
 
 def test_only_peer_answers_are_misconceptions():
@@ -171,7 +181,8 @@ def test_dialogue_prompts_name_the_characters():
     prompt = dialogue_system_prompt(1, ["Matrices"], explainer="Ada", peer="Bo", lexicon=lexicon_for_prompt())
     assert "Ada (speaker \"explainer\")" in prompt and "Bo (speaker \"peer\")" in prompt
     assert "Ada recaps it" in prompt and "Bo asks how to do the first step" in prompt
-    assert "Bo poses ONE \"what if\"" in dialogue_system_prompt(3, [], explainer="Ada", peer="Bo", lexicon="")
+    assert "Bo presses on the challenge" in dialogue_system_prompt(3, [], explainer="Ada", peer="Bo", lexicon="")
+    assert "Ada OPENS the video with its goal" in prompt
     assert "\"the math is mathing\"" in prompt
     assert "molecule" not in prompt  # CS and maths only
     critique = dialogue_critique_system_prompt(1, explainer="Ada", peer="Bo")

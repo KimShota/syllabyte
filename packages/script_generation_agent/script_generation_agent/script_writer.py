@@ -136,9 +136,11 @@ MAX_TURN_BEATS = 3
 NO_SLANG_STEPS = ("objective", "check")
 
 
-def validate_dialogue(script: DialogueScript) -> list[str]:
+def validate_dialogue(script: DialogueScript, refute: bool | None = None) -> list[str]:
     """validate_script's checks plus the dialogue's tutoring-frame and slang rules
-    (research_notes/dialogue-framework.md). Problems name segments and beats the way the prompt does."""
+    (research_notes/dialogue-framework.md). Problems name segments and beats the way the prompt does. `refute`: the
+    video's instructional sequence stages a wrong idea (True: one is required), stages none (False: none allowed),
+    or None (not checked either way)."""
     problems = validate_script(script, min_words=DIALOGUE_MIN_WORDS, max_words=DIALOGUE_MAX_WORDS)
     if len(script.segments) != 5:
         return problems
@@ -146,10 +148,10 @@ def validate_dialogue(script: DialogueScript) -> list[str]:
     names = ["prepare", "initiate", "first deliver", "second deliver", "end"]
     beats = [(name, j, b) for name, seg in zip(names, script.segments) for j, b in enumerate(seg.beats, 1)]
 
-    if prepare.beats[0].speaker != "peer":
-        problems.append("the prepare segment must open with the peer's hook (speaker \"peer\")")
-    if not any(b.speaker == "explainer" and b.step == "objective" for b in initiate.beats):
-        problems.append("the initiate segment needs the explainer's objective line (step \"objective\")")
+    # every video opens with its goal, so the viewer knows what it is about (plan/instructional-sequences-plan.md)
+    if not (prepare.beats and prepare.beats[0].speaker == "explainer" and prepare.beats[0].step == "objective"):
+        problems.append("the prepare segment must open with the video's goal: the explainer's objective line "
+                        "(speaker \"explainer\", step \"objective\")")
 
     # Every wrong answer is the peer's, and the explainer's very next line corrects it.
     for k, (name, j, b) in enumerate(beats):
@@ -172,8 +174,11 @@ def validate_dialogue(script: DialogueScript) -> list[str]:
                 f"the explainer's feedback (step \"feedback\") explaining why it is wrong; that segment's beats "
                 f"are: {sequence}"
             )
-    if not any(b.misconception for b in deliver1.beats):
-        problems.append("the first deliver segment needs the peer's misconception (misconception true) and its correction")
+    wrong = [b for seg in script.segments for b in seg.beats if b.misconception]
+    if refute is True and not wrong:
+        problems.append("this video needs the peer's misconception (misconception true) and its correction")
+    if refute is False and wrong:
+        problems.append("this video stages no wrong idea: no beat is a misconception")
 
     predicts = [(name, j, seg) for name, seg in (("first deliver", deliver1), ("second deliver", deliver2))
                 for j, b in enumerate(seg.beats, 1) if b.step == "predict"]
@@ -184,8 +189,8 @@ def validate_dialogue(script: DialogueScript) -> list[str]:
     if any(b.step == "predict" for seg in (prepare, initiate, end) for b in seg.beats):
         problems.append("predict lines belong in the deliver segments")
 
-    if not any(b.speaker == "peer" and b.step == "question" for b in deliver2.beats):
-        problems.append("in the second deliver segment the peer asks at least one question (step \"question\")")
+    if not any(b.speaker == "peer" and b.step == "question" for seg in (deliver1, deliver2) for b in seg.beats):
+        problems.append("in the deliver segments the peer asks at least one question (step \"question\")")
     for name, seg in (("first deliver", deliver1), ("second deliver", deliver2)):
         if {b.speaker for b in seg.beats} != {"explainer", "peer"}:
             problems.append(f"both characters must speak in the {name} segment")
@@ -252,11 +257,15 @@ def write_script(
             raise ValueError("dialogue scripts are written for a level")
         from syllabyte_common.cast import load_cast
 
+        from script_generation_agent.sequence import choose
+
         cast = load_cast()
+        seq = choose(level, ku, has_prereqs=bool(prereq_titles))
         system = dialogue_system_prompt(
             level, prereq_titles, explainer=cast.explainer.name, peer=cast.peer.name, lexicon=lexicon_for_prompt(),
+            seq=seq,
         )
-        schema, check = DialogueScript, validate_dialogue
+        schema, check = DialogueScript, (lambda sc: validate_dialogue(sc, seq.refute))
         stage = f"write_dialogue_l{level}"
     if visuals == "templates":
         raise ValueError("template visuals are written as storyboards (storyboard.write_storyboard), dialogue only")

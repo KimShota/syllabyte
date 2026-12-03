@@ -115,7 +115,7 @@ def test_the_lines_call_reads_the_settled_picture(monkeypatch):
     plan = storyboard.skeleton(2)
     script = storyboard.assemble(example_board(plan), plan, KU)
     segments = storyboard.settle_picture(script, ku_id="ku-x")
-    segments[2][4] = ['lst.highlight(indices=[1], colour="TEAL")']  # as if the fix call had changed it
+    segments[2][2] = ['lst.highlight(indices=[1], colour="TEAL")']  # as if the fix call had changed it
     storyboard.match_lines(script, ku_id="ku-x", segments=segments)
     assert "picture: The cell holding 9 turns teal." in sent[0]
 

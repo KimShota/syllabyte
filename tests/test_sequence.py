@@ -1,0 +1,134 @@
+"""The instructional sequences (plan/instructional-sequences-plan.md, script_generation_agent/sequence.py): which one a
+viewer's level and a Knowledge Unit get, and that each one's lines, band and checks agree. No LLM calls."""
+
+from __future__ import annotations
+
+import itertools
+import json
+
+import pytest
+
+from assessment_agent.video_app_data import checkpoint_focus
+from script_generation_agent import snapshot_beats as sb
+from script_generation_agent import storyboard
+from script_generation_agent.prompts import level_brief
+from script_generation_agent.sequence import PARTS, choose
+from syllabyte_common.models import KnowledgeUnit
+from test_storyboard import KU
+
+
+def _ku(**fields) -> KnowledgeUnit:
+    return KU.model_copy(update=fields)
+
+
+# every KU shape the selector reads: kind unknown or set, misconception unknown / none / one, alternative or not
+KUS = {
+    "old": _ku(),
+    "concept-none": _ku(kind="concept", misconception="", alternative=""),
+    "concept-wrong": _ku(kind="concept", misconception="a sum of infinitely many terms is always infinite",
+                         alternative="a finite sum"),
+    "procedure-none": _ku(kind="procedure", misconception="", alternative="binary search"),
+    "procedure-wrong": _ku(kind="procedure", misconception="you can jump to {the} target", alternative=""),
+}
+
+# level, KU -> the sequence's name
+NAMES = {
+    (1, "old"): "L1-concept-build", (1, "concept-none"): "L1-concept-build", (1, "concept-wrong"): "L1-concept-build",
+    (1, "procedure-none"): "L1-procedure-build", (1, "procedure-wrong"): "L1-procedure-build",
+    (2, "old"): "L2-concept-refute", (2, "concept-none"): "L2-concept-refine",
+    (2, "concept-wrong"): "L2-concept-refute", (2, "procedure-none"): "L2-procedure-refine",
+    (2, "procedure-wrong"): "L2-procedure-refute",
+    (3, "old"): "L3-concept-challenge", (3, "concept-none"): "L3-concept-challenge",
+    (3, "concept-wrong"): "L3-concept-compare", (3, "procedure-none"): "L3-procedure-compare",
+    (3, "procedure-wrong"): "L3-procedure-challenge",
+}
+
+CASES = list(itertools.product((1, 2, 3), KUS))
+
+
+@pytest.mark.parametrize("level,ku", CASES)
+def test_the_selector_follows_the_rule_table(level, ku):
+    seq = choose(level, KUS[ku])
+    assert seq.name == NAMES[level, ku] and seq.reason.startswith(f"level {level}")
+    # Level 1 never stages a confident wrong idea (D1); above it, only when the KU has one or it is not known yet
+    assert seq.refute == (level > 1 and KUS[ku].misconception != "")
+    assert bool(seq.wrong_at()) == seq.refute
+
+
+@pytest.mark.parametrize("level,ku", CASES)
+def test_every_sequence_opens_with_its_goal_and_ends_on_a_check(level, ku):
+    for has_prereqs in (False, True):
+        seq = choose(level, KUS[ku], has_prereqs=has_prereqs)
+        plan = storyboard.skeleton(seq, has_prereqs=has_prereqs)
+        assert [sp.key for sp in plan] == list(PARTS)
+        assert (plan[0].beats[0].speaker, plan[0].beats[0].step) == ("explainer", "objective")
+        assert [(b.speaker, b.step) for b in plan[-1].beats] == [("peer", "check"), ("explainer", "check")]
+        wrong = [b for sp in plan for b in sp.beats if b.misconception]
+        assert len(wrong) == int(seq.refute) and all(b.speaker == "peer" for b in wrong)
+        assert sum(b.step == "predict" for sp in plan for b in sp.beats) == 1  # the one pause for the viewer
+        assert 150 <= sum(b.words[0] + b.words[1] for sp in plan for b in sp.beats) / 2 <= 230  # ~2 minutes
+
+
+@pytest.mark.parametrize("level,ku", CASES)
+def test_a_program_at_the_bottom_of_each_band_passes_and_gets_a_line_per_snapshot(level, ku):
+    seq = choose(level, KUS[ku])
+    snaps, k = [], 0
+    for p in PARTS:
+        lo = seq.parts[p].band[0]
+        for i in range(lo):
+            snaps.append({"name": f"s{k}", "caption": "c", "part": p, "wrong": (p, i) in seq.wrong_at(), "views": {}})
+            k += 1
+    assert sb.band_problems(snaps, seq) == []
+    plan, shown, log = sb.build_beats(snaps, seq)
+    assert log == [] and [n for seg in shown for n in seg if n] == [s["name"] for s in snaps]
+    for sp, names in zip(plan, shown):
+        for beat, name in zip(sp.beats, names):
+            if name and next(s for s in snaps if s["name"] == name)["wrong"]:
+                assert beat.misconception  # the wrong-idea snapshot lands on the wrong-idea line
+
+
+@pytest.mark.parametrize("level,ku", CASES)
+def test_the_prompts_take_any_misconception_text(level, ku):
+    seq = choose(level, KUS[ku])
+    text = seq.brief(explainer="Peter", peer="Stewie") + level_brief(seq, "", explainer="Peter", peer="Stewie")
+    assert "{" not in text.replace("{the}", "")  # braces in a KU's text reach the prompt as written
+    if ku == "procedure-wrong" and seq.refute:
+        assert "jump to {the} target" in seq.brief()
+    program = sb.program_system_prompt(seq, ["Earlier idea"] if level == 1 else [], explainer="Peter", peer="Stewie")
+    assert "OPENS the video with its goal" in program and sb.program_parts(seq, explainer="Peter", peer="Stewie") in program
+    if ku == "procedure-wrong" and seq.refute:
+        assert "jump to {the} target" in program
+
+
+def test_level_one_has_a_recap_line_only_with_a_prerequisite():
+    without, with_ = (storyboard.skeleton(choose(1, KU, has_prereqs=h), has_prereqs=h) for h in (False, True))
+    assert len(with_[0].beats) == len(without[0].beats) + 1
+
+
+def test_a_bad_level_is_refused():
+    with pytest.raises(ValueError):
+        choose(4, KU)
+
+
+def test_a_knowledge_unit_saved_before_the_new_fields_still_loads():
+    old = json.loads(KU.model_dump_json(exclude={"kind", "misconception", "alternative"}))
+    ku = KnowledgeUnit.model_validate(old)
+    assert (ku.kind, ku.misconception, ku.alternative) == (None, None, None)
+    assert choose(2, ku).refute  # unknown: the writer still stages one, as before
+
+
+def test_the_quick_check_is_worded_for_the_level():
+    assert checkpoint_focus(KU, None) == ""
+    assert "Remember/Understand" in checkpoint_focus(KU, 1) and "Apply/Analyze" in checkpoint_focus(KU, 2)
+    assert "changed condition" in checkpoint_focus(KU, 3)
+    wrong = KUS["concept-wrong"]
+    assert "common misconception: a sum of infinitely many terms" in checkpoint_focus(wrong, 2)
+    assert "misconception" not in checkpoint_focus(KUS["concept-none"], 2)
+
+
+def test_a_beginners_worked_example_uses_the_idea_on_numbers_not_a_proof():
+    seq = choose(1, KUS["concept-wrong"])
+    for text in (seq.brief(), seq.parts["deliver_2"].program, seq.critique):
+        assert "proof" in text and "numbers" in text
+    assert "never a proof" in level_brief(seq, "", explainer="Peter", peer="Stewie")
+    assert "never a proof" not in choose(2, KUS["concept-wrong"]).brief()  # Levels 2-3 may reason it through

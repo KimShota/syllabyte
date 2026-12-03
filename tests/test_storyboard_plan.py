@@ -64,10 +64,10 @@ def test_the_picture_is_planned_then_the_lines_are_written_to_it(monkeypatch):
     assert "Drawing this kind of picture (table)" in plan_system  # the kind's module reaches the planner
     write_prompt, write_system = seen[1][1], seen[1][2]
     assert "picture: A table, 3 rows by 3 columns" in write_prompt  # computed from the planned calls
-    assert "point: Trace it: one row per pass" in write_prompt
+    assert "point: You'll be able to trace a loop by hand" in write_prompt  # the goal opens the video
     assert "Casual phrases" in write_system and "Template(" not in write_system  # the writer writes lines only
-    assert script.segments[2].beats[2].draw == ["t.clear()", "t.fill(row=0, col=2, value=4)"]
-    assert script.segments[2].beats[2].narration.startswith("No: total equals total plus x")
+    assert script.segments[2].beats[0].draw == ["t.clear()", "t.fill(row=0, col=2, value=4)"]
+    assert script.segments[2].beats[0].narration.startswith("No: total equals total plus x")
     assert script.segments[0].beats[0].visual.startswith("A table, 3 rows by 3 columns")
 
 
@@ -75,7 +75,7 @@ def test_lines_the_dialogue_checks_reject_are_written_once_more(monkeypatch):
     monkeypatch.setenv("SYLLABYTE_BEATS", "planned")  # written for the beats the planner places
     plan = storyboard.skeleton(2)
     long = lines_board(plan)
-    long.deliver_1.b3_explainer_feedback.narration = "word " * 60
+    long.deliver_1.b1_explainer_feedback.narration = "word " * 60
     script, seen, _ = _run(monkeypatch, {
         "storyboard_plan": plan_board(plan),
         "storyboard_write": [long, lines_board(plan)],
@@ -83,7 +83,7 @@ def test_lines_the_dialogue_checks_reject_are_written_once_more(monkeypatch):
     })
     writes = [t for s, t, _ in seen if s == "storyboard_write_l2"]
     assert len(writes) == 2 and "rejected by the automatic checker" in writes[1]
-    assert "word word" not in script.segments[2].beats[2].narration
+    assert "word word" not in script.segments[2].beats[0].narration
 
 
 def _first_stage(monkeypatch) -> list[str]:
@@ -118,9 +118,9 @@ def test_each_call_sees_its_kind_of_example():
     plan_ex = storyboard_plan.planner_example(2, "code_trace", explainer="Peter", peer="Stewie")
     write_ex = storyboard_plan.write_example(2, "code_trace", explainer="Peter", peer="Stewie")
     assert "draw: ['t.clear()', 't.fill(row=0, col=2, value=4)']" in plan_ex  # the planner sees calls and points
-    assert "point: Trace it" in plan_ex and "narration" not in plan_ex
+    assert "point: You'll be able to trace a loop" in plan_ex and "narration" not in plan_ex
     assert 'row 0, column "total" is filled with 4' in write_ex  # the writer sees what they draw, not the calls
-    assert "line: Trace it: one row per pass" in write_ex and "draw:" not in write_ex
+    assert "line: You'll be able to trace a loop by hand" in write_ex and "draw:" not in write_ex
     assert "Linear search" in storyboard_plan.write_example(2, "array_bars", explainer="P", peer="S")
 
 
@@ -139,3 +139,46 @@ def test_a_program_draws_the_picture_unless_the_templates_are_asked_for(monkeypa
     assert pictures_mode() == "templates"
     monkeypatch.setenv("SYLLABYTE_PICTURES", "grammar")
     assert pictures_mode() == "grammar"
+
+
+# ---- a script too long for two minutes -----------------------------------------------------------------------------
+
+PAD = "Okay, so in this one small step here, "  # 8 words on every line: the script runs well past two minutes
+
+
+def test_the_writer_sees_each_lines_word_range_beside_its_point(monkeypatch):
+    monkeypatch.setenv("SYLLABYTE_PICTURES", "templates")
+    plan = storyboard.skeleton(2)
+    _, seen, _ = _run(monkeypatch, {"storyboard_plan": plan_board(plan), "storyboard_write": lines_board(plan),
+                                    "storyboard_lines": storyboard._LineFixes(fixes=[])})
+    write_prompt = seen[1][1]
+    lo, hi = plan[0].beats[0].words
+    assert f"point: You'll be able to trace a loop by hand and predict what it returns.\n    words: {lo}-{hi}" \
+        in write_prompt
+
+
+def test_a_script_too_long_for_two_minutes_is_written_once_more_naming_its_longest_lines(monkeypatch):
+    monkeypatch.setenv("SYLLABYTE_PICTURES", "templates")
+    plan = storyboard.skeleton(2)
+    script, seen, _ = _run(monkeypatch, {
+        "storyboard_plan": plan_board(plan),
+        "storyboard_write": [lines_board(plan, prefix=PAD), lines_board(plan)],
+        "storyboard_lines": storyboard._LineFixes(fixes=[]),
+    })
+    writes = [t for s, t, _ in seen if s == "storyboard_write_l2"]
+    assert len(writes) == 2 and "that fit a two-minute video" in writes[1] and "(its range is" in writes[1]
+    assert script.word_count <= storyboard_plan.LENGTH_CAP_WORDS and PAD not in script.segments[0].beats[0].narration
+
+
+def test_the_long_first_lines_are_kept_when_the_shorter_ones_fail_another_check(monkeypatch):
+    monkeypatch.setenv("SYLLABYTE_PICTURES", "templates")
+    plan = storyboard.skeleton(2)
+    broken = lines_board(plan)
+    broken.deliver_1.b1_explainer_feedback.narration = "word " * 60  # far over one line's limit
+    script, seen, _ = _run(monkeypatch, {
+        "storyboard_plan": plan_board(plan),
+        "storyboard_write": [lines_board(plan, prefix=PAD), broken],
+        "storyboard_lines": storyboard._LineFixes(fixes=[]),
+    })
+    assert len([s for s, _, _ in seen if s == "storyboard_write_l2"]) == 2
+    assert script.word_count > storyboard_plan.LENGTH_CAP_WORDS and "word word" not in script.segments[2].beats[0].narration

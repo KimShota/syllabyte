@@ -81,7 +81,7 @@ def test_a_formula_takes_a_band_under_the_picture():
 
 def test_a_snapshot_records_its_part_and_whether_it_is_the_wrong_idea():
     snaps = picture_snapshots(PROGRAM)
-    assert [s["part"] for s in snaps][:4] == ["prepare", "prepare", "initiate", "deliver_1"]
+    assert [s["part"] for s in snaps][:5] == ["prepare", "prepare", "initiate", "initiate", "deliver_1"]
     assert [s["name"] for s in snaps if s["wrong"]] == ["wrong"]
     api.cells("a", [1, 2])
     with pytest.raises(api.PictureError, match="not one of"):
@@ -100,14 +100,18 @@ def _snaps(parts: list[str], wrong: tuple[int, ...] = ()) -> list[dict]:
 def test_the_band_says_what_is_wrong_with_a_thin_or_untagged_program():
     thin = _snaps(["prepare", "deliver_1", "deliver_1", "end"])
     problems = sb.band_problems(thin, 2)
-    assert "initiate has 0 snapshots; it needs 1-2" in problems
+    assert "initiate has 0 snapshots; it needs 2" in problems  # Level 2: the question, then the wrong idea
     assert "deliver_1 has 2 snapshots; it needs 3-6" in problems and "deliver_2 has 0 snapshots; it needs 3-6" in problems
-    assert any("second snapshot is the wrong idea" in p for p in problems)
+    misplaced = _snaps(["prepare", "initiate", "initiate", "deliver_1", "deliver_1", "deliver_1"], wrong=(4,))
+    found = sb.band_problems(misplaced, 2)
+    assert any("initiate's second snapshot is the wrong idea" in p for p in found)
+    assert any("wrong=True marks only the wrong idea (initiate's snapshot 2), not 's4'" in p for p in found)
+    assert any("stages no wrong idea" in p for p in sb.band_problems(misplaced, 1))
     untagged = _snaps(["prepare", None, "initiate"])
     assert any("name no part" in p for p in sb.band_problems(untagged, 2))
     backwards = _snaps(["prepare", "deliver_1", "initiate"])
     assert any("out of order" in p for p in sb.band_problems(backwards, 2))
-    long = _snaps(["prepare", "initiate"] + ["deliver_1"] * 6 + ["deliver_2"] * 6, wrong=(3,))
+    long = _snaps(["prepare", "initiate", "initiate"] + ["deliver_1"] * 6 + ["deliver_2"] * 6, wrong=(2,))
     assert any("at most 10" in p for p in sb.band_problems(long, 2))
 
 
@@ -131,35 +135,42 @@ def test_every_snapshot_gets_its_own_line_in_order(level):
     flat = [n for seg in shown for n in seg if n]
     assert flat == [s["name"] for s in snaps]  # every one, once, in the program's order
     assert [sp.key for sp in plan] == list(sb.PARTS) and 14 <= sum(len(sp.beats) for sp in plan) <= 18
+    assert (plan[0].beats[0].speaker, plan[0].beats[0].step) == ("explainer", "objective")  # the goal opens it
     for sp, names in zip(plan, shown):
         for k, (beat, name) in enumerate(zip(sp.beats, names)):
-            if beat.step == "predict" or (beat.step == "question" and k > 0):
-                assert name is None, (sp.key, beat)  # a question past the part's first line keeps the picture
+            # a question past the part's first line keeps the picture, but for the hook (it shows the case it asks about)
+            if beat.step == "predict" or (beat.step == "question" and k > 0 and sp.key != "prepare"):
+                assert name is None, (sp.key, beat)
     segments = sb.calls_for(PROGRAM, shown, snaps[0]["name"])
     assert segments[0][0][0].startswith("p = Picture(program=[") and len(segments[0][0]) == 1
     assert check_script(segments, None, {"Picture"}) == []
-    assert [p for p in validate_dialogue(_script(plan, segments)) if "casual" not in p and "slang" not in p] == []
+    found = validate_dialogue(_script(plan, segments), sb.as_sequence(level).refute)
+    assert [p for p in found if "casual" not in p and "slang" not in p] == [], found
     said = describe_script(segments)
-    assert said[2][1] == "The diagram moves on to the wrong idea: the sums keep growing, past 2 (in shapes)."
+    wrong = [said[i][k] for i, names in enumerate(shown) for k, n in enumerate(names) if n == "wrong"]
+    assert wrong == ["The diagram moves on to the wrong idea: the sums keep growing, past 2 (in shapes)."]
 
 
 def test_the_wrong_idea_and_the_predicted_result_go_to_their_lines():
     plan, shown, _ = sb.build_beats(picture_snapshots(PROGRAM), 2)
-    d1, d2 = plan[2], plan[3]
-    assert [(b.speaker, b.step, b.misconception) for b in d1.beats][:3] == [
-        ("explainer", "question", False), ("peer", "answer", True), ("explainer", "feedback", False)]
-    assert shown[2][:3] == ["four", "wrong", "gap"]
+    initiate, d1, d2 = plan[1], plan[2], plan[3]
+    # Level 2: the predicted approach is the wrong idea (initiate), corrected at once (deliver_1's first line)
+    assert [(b.speaker, b.step, b.misconception) for b in initiate.beats] == [
+        ("explainer", "question", False), ("peer", "answer", True)]
+    assert (d1.beats[0].speaker, d1.beats[0].step) == ("explainer", "feedback")
+    assert shown[1] == ["four", "wrong"] and shown[2][0] == "gap"
     assert [b.step for b in d2.beats][-2:] == ["predict", "build"] and shown[3][-2:] == [None, "total"]
 
 
 def test_more_steps_make_more_build_lines_taking_turns():
-    snaps = _snaps(["prepare", "initiate"] + ["deliver_1"] * 6 + ["deliver_2"] * 4 + ["end"], wrong=(3,))
+    snaps = _snaps(["prepare", "initiate", "initiate"] + ["deliver_1"] * 6 + ["deliver_2"] * 4 + ["end"], wrong=(2,))
     plan, shown, _ = sb.build_beats(snaps, 2)
     d1 = plan[2].beats
-    assert len(d1) == 6 and [b.speaker for b in d1[3:]] == ["explainer", "peer", "explainer"]
-    assert d1[-1].does == sb.LAST_BUILD
-    assert len(plan[3].beats) == 6 and shown[3] == ["s8", None, "s9", "s10", None, "s11"]
-    assert [p for p in validate_dialogue(_script(plan, [[[] for _ in sp.beats] for sp in plan]))
+    # the lead (feedback, question, feedback) takes two snapshots; the other four make build lines taking turns
+    assert len(d1) == 7 and [b.speaker for b in d1[3:]] == ["peer", "explainer", "peer", "explainer"]
+    assert d1[-1].does == "Completes the idea: states the correct principle."
+    assert len(plan[3].beats) == 6 and shown[3] == ["s9", None, "s10", "s11", None, "s12"]
+    assert [p for p in validate_dialogue(_script(plan, [[[] for _ in sp.beats] for sp in plan]), True)
             if "casual" not in p and "slang" not in p and "visual" not in p] == []
 
 
@@ -222,8 +233,8 @@ def _run(monkeypatch, programs: list[list[str]], *, lines_prefix: str = ""):
     monkeypatch.setattr(storyboard_plan, "structured", fake)
     monkeypatch.setattr(storyboard, "structured", fake)
     monkeypatch.setattr("script_generation_agent.script_writer.gather_source_material", lambda c, k: ("slides", []))
-    monkeypatch.setattr(storyboard_plan, "validate_dialogue", lambda s: [], raising=False)
-    monkeypatch.setattr("script_generation_agent.script_writer.validate_dialogue", lambda s: [])
+    monkeypatch.setattr(storyboard_plan, "validate_dialogue", lambda s, refute=None: [], raising=False)
+    monkeypatch.setattr("script_generation_agent.script_writer.validate_dialogue", lambda s, refute=None: [])
     monkeypatch.setenv("SYLLABYTE_STORYBOARD", "plan")
     monkeypatch.delenv("SYLLABYTE_PICTURES", raising=False)
     monkeypatch.delenv("SYLLABYTE_BEATS", raising=False)
@@ -236,8 +247,9 @@ def test_the_planner_writes_the_program_and_code_builds_the_beats(monkeypatch):
     stages = [s for s, _, _ in seen]
     assert stages == ["storyboard_program_l2", "storyboard_write_l2", "storyboard_lines"]
     system = seen[0][2]
-    assert "deliver_1 (3-6)" in system and "formula(name" in system and "p.show" not in system
+    assert "deliver_1 (3-6 snapshots)" in system and "OPENS the video with its goal" in system and "formula(name" in system and "p.show" not in system
     assert [len(seg.beats) for seg in script.segments] == [2, 2, 4, 5, 2]
+    assert script.sequence["name"] == "L2-concept-refute"  # recorded with the script
     shows = [c for seg in script.segments for b in seg.beats for c in b.draw if ".show(" in c]
     assert shows[0] == "p.show(snap='first')" and len(shows) == 10
     write_prompt = seen[1][1]

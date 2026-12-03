@@ -274,7 +274,7 @@ def test_a_storyboard_whose_lines_and_picture_disagree_is_written_again(monkeypa
     from test_storyboard import KU, example_board
 
     sent = []
-    boards = [_board_with_line("deliver_1", "b5_explainer_build", "Right, not seventeen: seven matched after four checks."),
+    boards = [_board_with_line("deliver_1", "b3_explainer_build", "Right, not seventeen: seven matched after four checks."),
               example_board()]
 
     def fake(**kw):
@@ -295,7 +295,7 @@ def test_the_first_draft_is_kept_when_the_redo_breaks_the_dialogue(monkeypatch):
     from script_generation_agent import script_writer, storyboard
     from test_storyboard import KU
 
-    first = _board_with_line("deliver_1", "b5_explainer_build", "Right, not seventeen: seven matched after four checks.")
+    first = _board_with_line("deliver_1", "b3_explainer_build", "Right, not seventeen: seven matched after four checks.")
     calls = []
 
     def fake(**kw):
@@ -308,7 +308,7 @@ def test_the_first_draft_is_kept_when_the_redo_breaks_the_dialogue(monkeypatch):
     monkeypatch.setattr(script_writer, "gather_source_material", lambda c, k: ("slides", []))
     real = script_writer.validate_dialogue
     monkeypatch.setattr(script_writer, "validate_dialogue",
-                        lambda s: real(s) if len(calls) == 1 else ["segment 2 is too short"])
+                        lambda s, refute=None: real(s, refute) if len(calls) == 1 else ["segment 2 is too short"])
     picture = PicturePlan(family="array_bars", also=[], reason="a list searched cell by cell")
     script = storyboard.write_storyboard(KU, None, level=2, picture=picture, example=None)
     assert len(calls) == 2 and "seventeen" in " ".join(b.narration for s in script.segments for b in s.beats)
@@ -346,11 +346,11 @@ def test_a_still_point_line_goes_to_the_fix_call_and_a_note_only_one_is_kept_for
     board = example_board(plan)
     board.deliver_2.b6_explainer_build.draw = []  # "Yes, six checks for six cells: ..." names no cell
     board.end.b2_explainer_check.draw = ['q = Note(text="every cell")']
-    board.initiate.b1_peer_question.draw = ['q = Note(text="why care?")']
+    board.prepare.b2_peer_question.draw = ['q = Note(text="why care?")']
     storyboard.finish(storyboard.assemble(board, plan, KU), ku_id="ku-x")
     assert sent and "segment 3: beat 6: the line makes a point" in sent[0]
     assert "segment 4: beat 2: its calls only put text on screen" in sent[0]
-    assert "segment 1: beat 1" not in sent[0]  # a question with a note is cleared by code, as before
+    assert "segment 0: beat 2" not in sent[0]  # a question with a note is cleared by code, as before
 
 
 def test_the_examples_never_keep_the_picture_on_a_point_line():
@@ -453,15 +453,15 @@ def test_a_line_that_contradicts_its_picture_is_rewritten_if_it_still_passes(mon
     from script_generation_agent import storyboard
 
     old = "Right, that took four checks: one for each cell up to the match."
-    fixes = [storyboard._LineFix(segment_index=2, beat=5, line="Right, seven matched on the fourth check, cell by cell."),
+    fixes = [storyboard._LineFix(segment_index=2, beat=3, line="Right, seven matched on the fourth check, cell by cell."),
              storyboard._LineFix(segment_index=3, beat=6, line="Yes, " + "six " * 40),  # far too long
              storyboard._LineFix(segment_index=4, beat=1, line="So it checks each cell once, in order.")]
     monkeypatch.setattr(storyboard, "structured", lambda **kw: storyboard._LineFixes(fixes=fixes))
     script = _example_script()
-    assert script.segments[2].beats[4].narration == old
+    assert script.segments[2].beats[2].narration == old
     out = storyboard.match_lines(script, ku_id="ku-x", accept=lambda s: "once, in order" not in s.segments[4]
                                  .beats[0].narration)  # a rewrite the dialogue checks reject
-    assert out.segments[2].beats[4].narration.startswith("Right, seven matched on the fourth check")
+    assert out.segments[2].beats[2].narration.startswith("Right, seven matched on the fourth check")
     assert out.segments[3].beats[5].narration == script.segments[3].beats[5].narration
     assert out.segments[4].beats[0].narration == script.segments[4].beats[0].narration
 

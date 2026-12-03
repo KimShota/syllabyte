@@ -475,7 +475,8 @@ snap('a rose, a circle and a triangle', name='all')
 '''
 
 # A whole video's program (plan/snapshot-led-beats-plan.md): every snapshot names the part of the video it belongs
-# to, and each gets its own line. A raw string here, so the TeX's backslashes reach the program as written.
+# to, and each gets its own line. Laid out as a Level 2 video (script_generation_agent/sequence.py): the goal over
+# the endless sum, the predicted approach (the wrong idea) in initiate, its correction in deliver_1. A raw string here, so the TeX's backslashes reach the program as written.
 GEOMETRIC = r'''
 a = axes('a', x=(0, 5), y=(0, 2.4), title='partial sums')
 f = formula('f')
@@ -489,15 +490,15 @@ for k in range(4):
 names = ['S1', 'S2', 'S3', 'S4']
 a.bars('s', [float(x) for x in sums[:2]], labels=names[:2])
 snap('the first two partial sums, 1 and 1.5', name='first', part='prepare')
-a.line('two', (0, 2), (5, 2), style='grey', label='2')
-snap('a line at height 2: where the sums are heading', name='goal', part='initiate')
 a.bars('s', [float(x) for x in sums], labels=names)
-snap('four partial sums: 1, 1.5, 1.75, 1.875', name='four', part='deliver_1')
+snap('four partial sums: 1, 1.5, 1.75, 1.875', name='four', part='initiate')
 a.line('wrong', (0.5, 1.2), (4.5, 2.4), style='red', label='forever')
-snap('the wrong idea: the sums keep growing, past 2', name='wrong', part='deliver_1', wrong=True)
+snap('the wrong idea: the sums keep growing, past 2', name='wrong', part='initiate', wrong=True)
 a.remove('wrong')
 f.add(r'2 - S_n = \frac{1}{2^{n-1}}')
 snap('each gap to 2 is half the one before: 1, 1/2, 1/4, 1/8', name='gap', part='deliver_1')
+a.line('two', (0, 2), (5, 2), style='grey', label='2')
+snap('a line at height 2: every gap closes toward it', name='goal', part='deliver_1')
 a.mark('s', 'found')
 snap('so every partial sum stays under 2', name='under', part='deliver_1')
 f.set(0, r'S = 1 + \frac{1}{2} S')

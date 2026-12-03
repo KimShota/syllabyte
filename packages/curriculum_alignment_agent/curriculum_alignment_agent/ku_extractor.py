@@ -46,6 +46,16 @@ this concept (e.g. "animate a growing input size n next to a bar chart of \
 operation counts for O(n) vs O(n^2)").
   - Has a short_worthiness score 1-5 (5 = ideal short-form video material: \
 visual, self-contained, high pedagogical value) with a one-sentence reason.
+  - Has a kind: "concept" (a definition, theorem, property or relationship: \
+the video explains why it holds) or "procedure" (an algorithm, method or \
+derivation: the video shows how to carry it out).
+  - Has a misconception: one wrong idea students of this course really \
+have about it, and what holds instead, in one or two sentences (e.g. "binary \
+search can stop at the first match to find the first occurrence; it must keep \
+searching left"). Leave it "" when there is no common wrong idea worth \
+correcting: never invent one.
+  - Has an alternative: another method or idea from the course it is \
+naturally compared with, in a few words (e.g. "linear search"); "" when none.
 
 Extract as many well-scoped KUs as the deck naturally supports — do not pad \
 with filler or slice a concept into implausibly small pieces just to add \

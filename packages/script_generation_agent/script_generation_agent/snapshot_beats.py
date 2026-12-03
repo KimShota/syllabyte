@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import os
 import sys
-from dataclasses import dataclass
 
 from pydantic import Field, create_model
 
@@ -32,10 +31,13 @@ from script_generation_agent.storyboard import BeatPlan, SegmentPlan, _budget, _
 from syllabyte_common.llm import structured, text_block
 from syllabyte_common.models import SlideRef, TemplatedDialogueScript, TermColour
 
-PARTS = ("prepare", "initiate", "deliver_1", "deliver_2", "end")
-PHASES = {"prepare": "prepare", "initiate": "initiate", "deliver_1": "deliver", "deliver_2": "deliver", "end": "end"}
-# snapshots per part: one line each, so 14-18 lines in all (about 225 words, a 70-100 s video)
-BANDS = {"prepare": (1, 2), "initiate": (1, 2), "deliver_1": (3, 6), "deliver_2": (3, 6), "end": (0, 1)}
+from script_generation_agent.sequence import (  # noqa: E402  (the instructional sequence: sequence.py)
+    BUILD, LAST_BUILD, PARTS, PHASES, Sequence, Slot, as_sequence, part_lines,
+)
+
+# snapshots per part at Level 2 (each sequence has its own: sequence.Part.band): one line each, so 14-18 lines in all
+# (about 225 words)
+BANDS = {p: part.band for p, part in as_sequence(2).parts.items()}
 MAX_DELIVER = 10  # the two deliver parts together
 PICTURE = "p"
 MAX_PROGRAMS = 3  # the first, a redraw, and one more only for a program that still can't run or fit
@@ -47,66 +49,11 @@ def beats_mode() -> str:
     return "planned" if os.environ.get("SYLLABYTE_BEATS", "").strip().lower() == "planned" else "snapshots"
 
 
-# --------------------------------------------------------------------------
-# Each part's tutoring roles
-# --------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Slot:
-    """One line of a part. `takes` says which snapshot it shows: "snap" the next one, "may" the next one when the
-    part has one to spare, "wrong" the next one if it is the wrong idea's, "hold" none (the picture stays)."""
-
-    speaker: str
-    step: str
-    does: str
-    takes: str = "snap"
-    misconception: bool = False
-    move: str = ""  # the learning moment its casual phrase marks (slang.MOVES); "" for no casual phrase
-
-
-BUILD = "Takes the next step: says what the picture now shows, with its values."
-LAST_BUILD = "Completes the idea: states the key fact the picture now shows."
-
-
-def roles(level: int, has_prereqs: bool = False) -> dict[str, tuple[list[Slot], list[Slot]]]:
-    """Each part's lines before its build lines (lead) and after them (tail), as storyboard.skeleton's tutoring
-    frame has them; the build lines between are one per snapshot left."""
-    teaser = ("recaps the earlier idea this one builds on, in one plain sentence" if has_prereqs
-              else "hints at the surprising answer without giving it away")
-    second = {
-        1: ([Slot("explainer", "build", "Sets up the full worked example from the slides, naming its numbers."),
-             Slot("peer", "question", "Asks how to do the first step.", "hold", move="followup"),
-             Slot("explainer", "build", "Does the first step, naming each quantity as it is used.")],
-            [Slot("explainer", "predict", "To the viewer: pause and guess the result of the last step.", "hold"),
-             Slot("peer", "build", "Gives the result: the answer to the predict line.", move="result")]),
-        2: ([Slot("explainer", "build", "Sets up one worked example from the slides, naming its numbers."),
-             Slot("peer", "question", "Asks why a key step works.", "hold", move="followup"),
-             Slot("explainer", "feedback", "Gives the reason that step works.")],
-            [Slot("explainer", "predict", "To the viewer: pause and guess the result of the next step.", "hold"),
-             Slot("peer", "build", "Gives the result: the answer to the predict line.", move="result")]),
-        3: ([Slot("peer", "question", "Asks ONE 'what if': changes a condition from the slides.", move="followup"),
-             Slot("peer", "answer", "A first guess at what happens, and it is wrong.", "wrong", misconception=True),
-             Slot("explainer", "predict", "To the viewer: pause and guess what really happens.", "hold"),
-             Slot("explainer", "feedback", "Says what really happens and why, refining the guess.")],
-            [Slot("explainer", "build", "States the conclusion: how the idea changes under that condition.", "may")]),
-    }[level]
-    return {
-        "prepare": ([Slot("peer", "question", "The hook: a puzzled, deep question about the idea (why, how, what "
-                                              "if).", move="hook"),
-                     Slot("explainer", "build", f"Answers the hook briefly: {teaser}.", "may")], []),
-        "initiate": ([Slot("peer", "question", "Asks what this is for, or why it matters.", "may"),
-                      Slot("explainer", "objective", "States what the viewer will be able to do after the video.")],
-                     []),
-        "deliver_1": ([Slot("explainer", "question", "Asks a question that invites the common wrong idea."),
-                       Slot("peer", "answer", "Gives that wrong idea, confidently: a misconception a student of this "
-                                              "course really has.", "wrong", misconception=True, move="commit"),
-                       Slot("explainer", "feedback", "Says why it is wrong (the reason) and what holds instead.")],
-                      []),
-        "deliver_2": second,
-        "end": ([Slot("peer", "check", "Restates the one big idea in their own words.", "may"),
-                 Slot("explainer", "check", "Confirms or sharpens it in one line.", "hold")], []),
-    }
+def roles(level: int | Sequence, has_prereqs: bool = False) -> dict[str, tuple[list[Slot], list[Slot]]]:
+    """Each part's lines before its build lines (lead) and after them (tail), from the video's instructional
+    sequence (sequence.py; a level alone gets that level's default); the build lines between are one per snapshot
+    left."""
+    return as_sequence(level, has_prereqs).roles()
 
 
 # --------------------------------------------------------------------------
@@ -129,8 +76,9 @@ def by_part(snaps: list[dict]) -> tuple[dict[str, list[dict]], list[str]]:
     return out, log
 
 
-def band_problems(snaps: list[dict], level: int) -> list[str]:
+def band_problems(snaps: list[dict], level: int | Sequence) -> list[str]:
     """What is wrong with the program's snapshots as the video's steps, in words for the planner; [] when none."""
+    seq = as_sequence(level)
     problems = []
     untagged = [s["name"] for s in snaps if s.get("part") not in PARTS]
     if untagged:
@@ -142,21 +90,25 @@ def band_problems(snaps: list[dict], level: int) -> list[str]:
                         "initiate's, deliver_1's, deliver_2's and end's")
     parts, _ = by_part(snaps)
     counts = {p: len(parts[p]) for p in PARTS}
-    for p, (lo, hi) in BANDS.items():
+    for p in PARTS:
+        lo, hi = seq.parts[p].band
         if not lo <= counts[p] <= hi:
-            problems.append(f"{p} has {counts[p]} snapshots; it needs {lo}-{hi}")
+            problems.append(f"{p} has {counts[p]} snapshots; it needs {lo if lo == hi else f'{lo}-{hi}'}")
     if (n := counts["deliver_1"] + counts["deliver_2"]) > MAX_DELIVER:
         problems.append(f"the two deliver parts have {n} snapshots together; at most {MAX_DELIVER}, so the video "
                         "stays under 100 seconds (merge two small steps into one)")
-    d1 = parts["deliver_1"]
-    if len(d1) >= 2 and not d1[1].get("wrong"):
-        problems.append("deliver_1's second snapshot is the wrong idea's state (wrong=True): the peer's "
-                        "misconception, drawn")
-    wrong_ok = {("deliver_1", 1)} | ({("deliver_2", 1)} if level == 3 else set())
-    stray = [s["name"] for p in PARTS for k, s in enumerate(parts[p]) if s.get("wrong") and (p, k) not in wrong_ok]
+    wrong_at = seq.wrong_at()
+    for p, k in sorted(wrong_at):
+        if len(parts[p]) > k and not parts[p][k].get("wrong"):
+            nth = ("first", "second", "third", "fourth")[k] if k < 4 else f"number {k + 1}"
+            problems.append(f"{p}'s {nth} snapshot is the wrong idea's state (wrong=True): the peer's "
+                            "misconception, drawn")
+    stray = [s["name"] for p in PARTS for k, s in enumerate(parts[p]) if s.get("wrong") and (p, k) not in wrong_at]
     if stray:
-        problems.append(f"wrong=True marks only the wrong idea (deliver_1's second snapshot"
-                        f"{', or deliver_2s second' if level == 3 else ''}), not {', '.join(map(repr, stray))}")
+        where = " or ".join(f"{p}'s snapshot {k + 1}" for p, k in sorted(wrong_at))
+        names = ", ".join(map(repr, stray))
+        problems.append(f"wrong=True marks only the wrong idea ({where}), not {names}" if wrong_at else
+                        f"this video stages no wrong idea: take wrong=True off {names}")
     return problems
 
 
@@ -171,45 +123,19 @@ def _clamp(snaps: list[dict], hi: int) -> list[dict]:
 # --------------------------------------------------------------------------
 
 
-def _part_beats(snaps: list[dict], lead: list[Slot], tail: list[Slot], last_does: str) -> list[tuple[Slot, str | None]]:
-    """The part's lines, each with the name of the snapshot it shows (None: the picture stays)."""
-    queue = list(snaps)
-    tail_need = sum(1 for s in tail if s.takes == "snap")
-    out: list[tuple[Slot, str | None]] = []
-    for k, slot in enumerate(lead):
-        later = sum(1 for s in lead[k + 1:] if s.takes == "snap") + tail_need
-        take = (slot.takes == "snap" and len(queue) > tail_need
-                or slot.takes == "may" and len(queue) > later
-                or slot.takes == "wrong" and bool(queue) and bool(queue[0].get("wrong")) and len(queue) > later)
-        out.append((slot, queue.pop(0)["name"] if take else None))
-    # the tail's snapshots come off the end: a "snap" always, a "may" when one is left past the build lines' turn
-    ends: list[str | None] = []
-    for slot in reversed(tail):
-        take = slot.takes == "snap" and queue or slot.takes == "may" and len(queue) > 0
-        ends.insert(0, queue.pop()["name"] if take else None)
-    # the build lines between, one per snapshot left, taking turns so the last hands over to the tail's first
-    last = ("peer" if tail[0].speaker == "explainer" else "explainer") if tail else "explainer"
-    other = {"peer": "explainer", "explainer": "peer"}
-    speakers = []
-    for _ in queue:
-        speakers.insert(0, last if not speakers else other[speakers[0]])
-    for j, (s, speaker) in enumerate(zip(queue, speakers)):
-        does = last_does if j == len(queue) - 1 and not tail and speaker == "explainer" else BUILD
-        out.append((Slot(speaker, "build", does), s["name"]))
-    out += list(zip(tail, ends))
-    return out
-
-
-def build_beats(snaps: list[dict], level: int, has_prereqs: bool = False,
+def build_beats(snaps: list[dict], level: int | Sequence, has_prereqs: bool = False,
                 ) -> tuple[list[SegmentPlan], list[list[str | None]], list[str]]:
     """The beat plan built from the snapshots (word ranges budgeted as storyboard.skeleton's), the snapshot each
-    beat shows, and what code decided on the way (a part's snapshots placed or passed over)."""
+    beat shows, and what code decided on the way (a part's snapshots placed or passed over). `level` is the
+    video's instructional sequence (sequence.py), or a level for its default one."""
+    seq = as_sequence(level, has_prereqs)
     parts, log = by_part(snaps)
     if not parts["prepare"]:  # the picture opens on the program's first snapshot, under the hook
         first = next(p for p in PARTS if parts[p])
         parts["prepare"] = [parts[first].pop(0)]
         log.append(f"snapshot {parts['prepare'][0]['name']!r} put in prepare: the video opens on it")
-    for p, (_lo, hi) in BANDS.items():
+    for p in PARTS:
+        hi = seq.parts[p].band[1]
         if len(parts[p]) > hi:
             log.append(f"{p}: {len(parts[p]) - hi} of its {len(parts[p])} snapshots passed over")
             parts[p] = _clamp(parts[p], hi)
@@ -218,8 +144,8 @@ def build_beats(snaps: list[dict], level: int, has_prereqs: bool = False,
         log.append(f"{p}: a snapshot passed over to keep the video short")
         parts[p] = _clamp(parts[p], len(parts[p]) - 1)
     plan, shown = [], []
-    for p, (lead, tail) in roles(level, has_prereqs).items():
-        beats = _part_beats(parts[p], lead, tail, LAST_BUILD)
+    for p in PARTS:
+        beats = part_lines(parts[p], seq.parts[p])
         plan.append(SegmentPlan(PHASES[p], p, [BeatPlan(s.speaker, s.step, s.does, misconception=s.misconception,
                                                         slang=bool(s.move), move=s.move) for s, _ in beats]))
         shown.append([name for _, name in beats])
@@ -260,17 +186,8 @@ def calls_for(program: list[str], shown: list[list[str | None]], first: str) -> 
 _PROGRAM_TASK = """\
 You write the picture program for the whole video. Code runs it and builds the video from its snapshots: each \
 snapshot gets one line, in the program's order, and is on screen while that line is spoken. So the snapshots are \
-the video's steps: plan them as the lesson. {explainer} explains; {peer} is a classmate learning it, sometimes \
-wrong. The video has five parts, and every snap() names its part (snap('caption', name='...', part='...')):
-  - prepare (1-2 snapshots): the first is the opening picture, under {peer}'s hook (a puzzling question about the \
-idea, never its answer); a second goes with {explainer}'s short reply to it.
-  - initiate (1-2): what the video will work on: the setup, never the result. With two, the first goes with \
-{peer} asking what this is for, the second with {explainer}'s objective.
-  - deliver_1 (3-6): the first sets up a question that invites the common wrong idea; the second is that wrong \
-idea drawn as a state, snap(..., wrong=True) (a wrong value marked red, the wrong order, a red line); the third \
-shows what holds instead; each one after takes the next step toward the key fact.
-  - deliver_2 (3-6): {second}
-  - end (0-1): the one big idea, with everything it needs on screen.
+the video's steps: plan them as the lesson. {explainer} explains; {peer} is a classmate learning it. The video has five parts, and every snap() names its part (snap('caption', name='...', part='...')):
+{parts}
 At most {max_deliver} snapshots across the two deliver parts, so the video stays 70-100 seconds. The question \
 lines, the predict line and the last line keep the picture as it is: they need no snapshot of their own.
 Plan the whole video before the first line of the program:
@@ -290,18 +207,6 @@ with the matching style word (YELLOW is current, TEAL visited, GREEN found, ORAN
 
 """
 
-_SECOND = {
-    1: "the full worked example from the slides: the first snapshot sets it up with its numbers, the second does "
-       "its first step, then one per step; the last is its result, which the viewer is asked to predict first.",
-    2: "one worked example from the slides: the first snapshot sets it up with its numbers, the second shows the "
-       "key step whose reason the lines give, then one per step; the last is its result, which the viewer is asked "
-       "to predict first.",
-    3: "one 'what if' that changes a condition from the slides: the first snapshot shows the change; the second "
-       "may be a first wrong guess at what happens (wrong=True); then what really happens, one step each; the last "
-       "is the conclusion.",
-}
-
-
 def picture_area(ku) -> str | None:
     """The area whose picture brief a topic gets (scene/brief.py), from its title and summary; None (the whole
     brief) when no area leads, or with SYLLABYTE_BRIEF=full."""
@@ -312,20 +217,32 @@ def picture_area(ku) -> str | None:
     return area_of(f"{ku.title}. {getattr(ku, 'summary', '') or ''}")
 
 
-def program_system_prompt(level: int, prereq_titles: list[str] | None, *, explainer: str, peer: str,
+def program_parts(seq: Sequence, *, explainer: str, peer: str) -> str:
+    """What each part's snapshots show, in the sequence's order, for the planner."""
+    out = []
+    for p in PARTS:
+        lo, hi = seq.parts[p].band
+        out.append(f"  - {p} ({lo}-{hi} snapshots): "
+                   + seq.parts[p].program.format(explainer=explainer, peer=peer))
+    return "\n".join(out)
+
+
+def program_system_prompt(level: int | Sequence, prereq_titles: list[str] | None, *, explainer: str, peer: str,
                           area: str | None = None) -> str:
     from animation_agent.scene.brief import brief
 
-    from script_generation_agent.prompts import LEVEL_BRIEF, SHARED_RUBRIC
+    from script_generation_agent.prompts import SHARED_RUBRIC, level_brief
     from script_generation_agent.storyboard_plan import _PLAN_INTRO
 
+    seq = as_sequence(level, bool(prereq_titles))
     prereqs = "; ".join(f"“{t}”" for t in prereq_titles or [])
     prereq_line = (f"This idea builds on {prereqs}: {explainer} recaps it in one plain sentence early on (the "
                    "prepare part)." if prereqs else "This idea builds on nothing earlier in the course: no recap.")
     return (
         _PLAN_INTRO
-        + _PROGRAM_TASK.format(explainer=explainer, peer=peer, second=_SECOND[level], max_deliver=MAX_DELIVER)
-        + "The viewer's level\n" + LEVEL_BRIEF[level].format(prereq_line=prereq_line) + "\n"
+        + _PROGRAM_TASK.format(explainer=explainer, peer=peer, max_deliver=MAX_DELIVER,
+                               parts=program_parts(seq, explainer=explainer, peer=peer))
+        + "The viewer's level\n" + level_brief(seq, prereq_line, explainer=explainer, peer=peer) + "\n"
         + brief(area)
         + SHARED_RUBRIC + "\n"
     )
@@ -347,7 +264,7 @@ def program_model():
     )
 
 
-def program_problems(program: list[str], level: int) -> tuple[list[dict], list[str]]:
+def program_problems(program: list[str], level: int | Sequence) -> tuple[list[dict], list[str]]:
     """The program's snapshots, and why it can't be drawn as the video's steps ([] when it can). A program that
     can't run or doesn't fit has no snapshots."""
     from animation_agent.visuals.specs import PictureParams, _picture_problem, picture_snapshots, picture_source
@@ -410,15 +327,19 @@ def _feedback(program: list[str], problems: list[str], drawn: bool) -> str:
 
 def plan_by_snapshots(ku, *, head: str, image_blocks: list, text_context: str, level: int,
                       prereq_titles: list[str] | None, explainer: str, peer: str, model: str, manifest=None,
-                      stage: str = "storyboard_program"):
+                      stage: str = "storyboard_program", seq: Sequence | None = None):
     """The planned picture and the beats built from it, as (script whose lines are the snapshots' captions, the
-    calls per segment and beat, the beat plan), or None when the program can't be drawn after one redraw."""
+    calls per segment and beat, the beat plan), or None when the program can't be drawn after one redraw. `seq`:
+    the video's instructional sequence (sequence.choose for this KU and level when not given)."""
     from script_generation_agent.fidelity import example_problem
+    from script_generation_agent.sequence import choose
     from script_generation_agent.storyboard import STORYBOARD_EFFORT, _log
+
+    seq = seq or choose(level, ku, has_prereqs=bool(prereq_titles))
 
     area = picture_area(ku)
     print(f"[storyboard] {ku.id}: picture brief for {area or 'every area'}", file=sys.stderr, flush=True)
-    system = program_system_prompt(level, prereq_titles, explainer=explainer, peer=peer, area=area)
+    system = program_system_prompt(seq, prereq_titles, explainer=explainer, peer=peer, area=area)
     prompt = head + "Write the picture program for this Knowledge Unit now: the whole video's steps, each tagged."
     # What a redraw shares with the first request: the prompt and the slides, marked for the prompt cache, with the
     # checker's feedback after them. Most programs get a redraw (293 redraws to 301 first programs in runs/ to
@@ -437,9 +358,9 @@ def plan_by_snapshots(ku, *, head: str, image_blocks: list, text_context: str, l
 
             Path(dump).mkdir(parents=True, exist_ok=True)
             (Path(dump) / f"{ku.id}-program{attempt}.json").write_text(board.model_dump_json(indent=1))
-        snaps, problems = program_problems(board.program, level)
+        snaps, problems = program_problems(board.program, seq)
         if snaps:
-            plan, shown, _ = build_beats(snaps, level, bool(prereq_titles))
+            plan, shown, _ = build_beats(snaps, seq)
             segments = calls_for(board.program, shown, snaps[0]["name"])
             if (stray := example_problem(board.slide_example, segments, text_context)) is not None:
                 problems.append(stray.message)
@@ -455,7 +376,7 @@ def plan_by_snapshots(ku, *, head: str, image_blocks: list, text_context: str, l
         return None
     if problems:
         _log(ku.id, [f"built with the program as it is: {'; '.join(problems)[:300]}"])
-    plan, shown, decided = build_beats(snaps, level, bool(prereq_titles))
+    plan, shown, decided = build_beats(snaps, seq)
     _log(ku.id, decided)
     program = board.program
     segments = calls_for(program, shown, snaps[0]["name"])
@@ -483,4 +404,4 @@ def _counts(snaps: list[dict]) -> dict[str, int]:
 
 
 __all__ = ["BANDS", "PARTS", "band_problems", "beats_mode", "build_beats", "by_part", "calls_for", "picture_call",
-           "plan_by_snapshots", "program_problems", "program_system_prompt", "roles"]
+           "plan_by_snapshots", "program_parts", "program_problems", "program_system_prompt", "roles"]

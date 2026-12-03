@@ -40,11 +40,12 @@ from script_generation_agent.prompts import (
     _DIALOGUE_LEVEL_RULES,
     _STORYBOARD_DRAWING,
     _STORYBOARD_SLANG,
-    LEVEL_BRIEF,
     SHARED_RUBRIC,
     build_script_prompt,
+    level_brief,
     picture_brief,
 )
+from script_generation_agent.sequence import Sequence, as_sequence
 from syllabyte_common.llm import structured, text_block
 from syllabyte_common.models import KnowledgeUnit, SlideRef, TemplatedDialogueScript, TermColour
 
@@ -92,7 +93,7 @@ before its line.
 """
 
 
-def planner_system_prompt(level: int, prereq_titles: list[str] | None, *, explainer: str, peer: str,
+def planner_system_prompt(level: int | Sequence, prereq_titles: list[str] | None, *, explainer: str, peer: str,
                           templates: list[str] | None, family: str | None, example: str) -> str:
     from animation_agent.visuals.specs import template_cards
     from script_generation_agent.storyboard_modules import module_for, module_rules
@@ -104,7 +105,8 @@ def planner_system_prompt(level: int, prereq_titles: list[str] | None, *, explai
     return (
         _PLAN_INTRO
         + _PLAN_TASK.format(explainer=explainer, peer=peer)
-        + "The viewer's level\n" + LEVEL_BRIEF[level].format(prereq_line=prereq_line) + "\n"
+        + "The viewer's level\n"
+        + level_brief(as_sequence(level, bool(prereq_titles)), prereq_line, explainer=explainer, peer=peer) + "\n"
         + _STORYBOARD_DRAWING.replace("{picture}", picture_brief(family, templates or [])
                                       + (module_rules(module) if module is not None else ""))
                              .replace("{cards}", template_cards(templates, auto_layout=True))
@@ -281,8 +283,8 @@ written for it.
 """
 
 
-def writer_system_prompt(level: int, prereq_titles: list[str] | None, *, explainer: str, peer: str, lexicon: str,
-                         example: str) -> str:
+def writer_system_prompt(level: int | Sequence, prereq_titles: list[str] | None, *, explainer: str, peer: str,
+                         lexicon: str, example: str) -> str:
     from script_generation_agent.storyboard import DIALOGUE_MAX_WORDS, DIALOGUE_MIN_WORDS
 
     prereqs = "; ".join(f"“{t}”" for t in prereq_titles or [])
@@ -294,7 +296,8 @@ def writer_system_prompt(level: int, prereq_titles: list[str] | None, *, explain
         _DIALOGUE_INTRO
         + _WRITE_TASK.format(explainer=explainer, peer=peer, min_words=DIALOGUE_MIN_WORDS,
                              max_words=DIALOGUE_MAX_WORDS)
-        + "The viewer's level\n" + LEVEL_BRIEF[level].format(prereq_line=prereq_line) + "\n"
+        + "The viewer's level\n"
+        + level_brief(as_sequence(level, bool(prereq_titles)), prereq_line, explainer=explainer, peer=peer) + "\n"
         + rules
         + _STORYBOARD_SLANG.format(lexicon=lexicon)
         + SHARED_RUBRIC + "\n"
@@ -311,6 +314,28 @@ def _a_little_long(problem: str) -> bool:
 
 
 LONG_LINE_SLACK = 8
+
+# The longest script the lines call keeps on its first try. The dialogue videos run at about 2.4 spoken words a
+# second, pictures included (runs/seq-prob, 2026-12-03: 320-366 words gave 131-154 s), so ~290 words is the two
+# minutes a video aims for (plan/instructional-sequences-plan.md D4). Over it, the lines are written once more with
+# the longest lines named; the rewrite is kept whatever its length, as before.
+LENGTH_CAP_WORDS = 290
+
+
+def too_long(script: TemplatedDialogueScript, plan, cap: int = LENGTH_CAP_WORDS, show: int = 6) -> str | None:
+    """The checker's note for a script over `cap` words: its count and the lines furthest over their ranges."""
+    if script.word_count <= cap:
+        return None
+    over = []
+    for seg, sp in zip(script.segments, plan):
+        for k, (beat, bp) in enumerate(zip(seg.beats, sp.beats), 1):
+            n = len(beat.narration.split())
+            if bp.words[1] and n > bp.words[1]:
+                over.append((n - bp.words[1], f"{sp.key}.{bp.key(k)} has {n} words (its range is "
+                                              f"{bp.words[0]}-{bp.words[1]})"))
+    longest = [text for _, text in sorted(over, key=lambda x: -x[0])[:show]]
+    return (f"the script has {script.word_count} words, more than the {cap} that fit a two-minute video: keep every "
+            "line to its word range" + (", above all " + "; ".join(longest) if longest else ""))
 
 
 class LineBeat(BaseModel):
@@ -338,6 +363,8 @@ def beats_listing(script: TemplatedDialogueScript, plan, said: list[list[str]]) 
         for k, (beat, bp) in enumerate(zip(seg.beats, sp.beats), 1):
             picture = seg_said[k - 1] if seg.drawn_by == "templates" and k - 1 < len(seg_said) else beat.visual
             out.append(f"  {bp.key(k)}:\n    picture: {picture}\n    point: {beat.narration}")
+            if bp.words[1]:  # the range sits beside the point, so a long point isn't copied out at its length
+                out.append(f"    words: {bp.words[0]}-{bp.words[1]}")
             if bp.slang and bp.phrase:  # code picked it (slang.pick_phrases); the schema's description says it too
                 out.append(f'    casual phrase: "{bp.phrase}"')
     return "\n".join(out)
@@ -519,7 +546,12 @@ def write_storyboard_planned(
         picture, example = GRAMMAR_PLAN, None
     picture = picture or plan_picture(ku, model=model, manifest=manifest)
     phrase_key = ku.id + (focus or "")  # which casual phrase each slang line gets (slang.pick_phrases)
-    plan = with_phrases(skeleton(level, bool(prereq_titles)), phrase_key)
+    # the video's instructional sequence: which moves it makes, from the level and the KU (sequence.py)
+    from script_generation_agent.sequence import choose
+
+    seq = choose(level, ku, has_prereqs=bool(prereq_titles))
+    _log(ku.id, [f"sequence {seq.name}: {seq.reason}"])
+    plan = with_phrases(skeleton(seq), phrase_key)
     allowed = set(picture.templates)
     if example is _PLAN:  # the traced worked example, planned as in one call
         from script_generation_agent.picture_plan import plan_example as plan_traced
@@ -538,7 +570,7 @@ def write_storyboard_planned(
         if beats_mode() == "snapshots":
             built = plan_by_snapshots(ku, head=head, image_blocks=image_blocks, text_context=text_context,
                                       level=level, prereq_titles=prereq_titles, explainer=explainer, peer=peer,
-                                      model=writer_model, manifest=manifest)
+                                      model=writer_model, manifest=manifest, seq=seq)
     if built is not None:
         from animation_agent.visuals.calls import check_script
 
@@ -553,7 +585,7 @@ def write_storyboard_planned(
         said = describe_script(segments)
     if built is None:
         # 1. The picture, planned (once more if it strays from the traced example or a creation call is refused).
-        system = planner_system_prompt(level, prereq_titles, explainer=explainer, peer=peer,
+        system = planner_system_prompt(seq, prereq_titles, explainer=explainer, peer=peer,
                                        templates=picture.templates, family=picture.family,
                                        example=planner_example(level, picture.family, explainer=explainer, peer=peer))
         prompt = head + "Plan the pictures for this Knowledge Unit now: every beat's calls, then its point."
@@ -595,20 +627,24 @@ def write_storyboard_planned(
         _log(ku.id, [f"settled: {_picture_calls(segments)}"])
 
     # 3. The lines, written to the pictures.
-    wsystem = writer_system_prompt(level, prereq_titles, explainer=explainer, peer=peer, lexicon=lexicon_for_prompt(),
+    wsystem = writer_system_prompt(seq, prereq_titles, explainer=explainer, peer=peer, lexicon=lexicon_for_prompt(),
                                    example=write_example(level, picture.family, explainer=explainer, peer=peer))
     listing = beats_listing(script, plan, said)
     wprompt = head + "The pictures, beat by beat:\n" + listing + "\n\nWrite every beat's line now."
-    feedback, problems, best = "", [], None
+    feedback, problems, best, long_draft = "", [], None, None
     for attempt in range(2):
         lines = structured(schema=lines_model(plan), content=[text_block(wprompt + feedback), *image_blocks],
                            system=wsystem, stage=f"{WRITE_STAGE}_l{level}", ku_id=ku.id, model=writer_model,
                            max_tokens=6000, manifest=manifest)
         written = _with_lines(script, lines, plan)
         _log(ku.id, fix_slang(written, plan, (explainer, peer)))
-        found = validate_dialogue(written)
+        found = validate_dialogue(written, seq.refute)
         problems = [p for p in found if not _over_limit(p, written) and not (attempt and _a_little_long(p))]
-        if len(problems) < len(found):
+        if attempt == 0 and (long := too_long(written, plan)):
+            if not problems:
+                long_draft = written  # kept if the shorter rewrite fails another check
+            problems = problems + [long]
+        elif len(problems) < len(found):
             _log(ku.id, [f"kept at {written.word_count} words, over the limit"])
         if not problems:
             best = written
@@ -616,6 +652,10 @@ def write_storyboard_planned(
         _log(ku.id, [f"lines rejected: {'; '.join(problems)}"])
         feedback = ("\n\nYour previous lines were rejected by the automatic checker: " + "; ".join(problems)
                     + ". Fix these.")
+    if best is None and long_draft is not None:
+        _log(ku.id, [f"the shorter lines failed ({'; '.join(problems)}): kept the first at {long_draft.word_count} "
+                     "words"])
+        best = long_draft
     if best is None:
         raise ScriptValidationError(f"KU {ku.id}: {'; '.join(problems)}")
 
@@ -633,7 +673,7 @@ def write_storyboard_planned(
         _log(ku.id, [f"segment {s} beat {b + 1}: {why}" for (s, b), why in unsaid.items()])
         notes = {**unsaid, **(notes or {})}
     script = match_lines(best, ku_id=ku.id, model=model, manifest=manifest, allowed=allowed, segments=segments,
-                         accept=lambda s: not [p for p in validate_dialogue(s)
+                         accept=lambda s: not [p for p in validate_dialogue(s, seq.refute)
                                                if not _over_limit(p, s) and not _a_little_long(p)], notes=notes)
     # a line that cheers its answer ("that tracks") keeps the cheer only if its picture shows that answer; on a
     # copy, since match_lines may hand back `best` itself and a changed line must be spoken again below
@@ -644,7 +684,9 @@ def write_storyboard_planned(
     if on_lines_ready is not None and spoken(script) != spoken(best):  # the line check rewrote some: speak those
         on_lines_ready(script)
     print(f"[storyboard] {ku.id}: planned, then written", file=sys.stderr, flush=True)
-    return with_pictures(script, segments, ku_id=ku.id, allowed=allowed)
+    out = with_pictures(script, segments, ku_id=ku.id, allowed=allowed)
+    out.sequence = {"name": seq.name, "reason": seq.reason}
+    return out
 
 
 __all__ = ["PLAN_STAGE", "WRITE_STAGE", "planner_example", "plan_model", "planner_system_prompt", "lines_model",
