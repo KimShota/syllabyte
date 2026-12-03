@@ -212,9 +212,9 @@ def write_teasers(kus: list[EarlierKu | UploadKU], *, model: str = DEFAULT_MODEL
 
 
 def clean_deck_kus(kus: list[UploadKU], deck: SlideDeck, earlier_ids: set[str], taken_ids: set[str]) -> list[UploadKU]:
-    """Makes the model's output safe to store: ids unique in the course (a clash gets a suffix), prerequisites only to
-    this deck's KUs or earlier lectures' (an id of this deck wins over an earlier one with the same name), no
-    cycles, and slide references to this deck's pages only."""
+    """Makes the model's output safe to store: ids unique in the course (a clash gets a suffix), prerequisites,
+    supporting and excluded units only to this deck's KUs or earlier lectures' (an id of this deck wins over an earlier
+    one with the same name), no cycles, and slide references to this deck's pages only."""
     used = set(taken_ids)
     new_ids: list[str] = []
     first: dict[str, str] = {}  # the model's id -> the stored id of the first KU that had it
@@ -227,16 +227,23 @@ def clean_deck_kus(kus: list[UploadKU], deck: SlideDeck, earlier_ids: set[str], 
         first.setdefault(k.id, new)
     pages = {s.slide_number for s in deck.slides}
 
+    def links(ids: list[str], kid: str) -> list[str]:
+        kept: list[str] = []
+        for p in ids:
+            target = first.get(p) or (p if p in earlier_ids else None)
+            if target and target != kid and target not in kept:
+                kept.append(target)
+        return kept
+
     out: list[UploadKU] = []
     for k, kid in zip(kus, new_ids):
-        prereqs: list[str] = []
-        for p in k.prerequisites:
-            target = first.get(p) or (p if p in earlier_ids else None)
-            if target and target != kid and target not in prereqs:
-                prereqs.append(target)
         refs = [r.model_copy(update={"deck_name": deck.name}) for r in k.source_refs if r.slide_number in pages]
         short = k.short_title.strip() or k.title[:30]
-        out.append(k.model_copy(update={"id": kid, "prerequisites": prereqs, "source_refs": refs, "short_title": short}))
+        excludes = [e.model_copy(update={"unit": t[0]}) for e in k.excludes if (t := links([e.unit], kid))]
+        out.append(k.model_copy(update={
+            "id": kid, "prerequisites": links(k.prerequisites, kid), "supporting": links(k.supporting, kid),
+            "excludes": excludes, "source_refs": refs, "short_title": short,
+        }))
     return _drop_cycles(out)
 
 

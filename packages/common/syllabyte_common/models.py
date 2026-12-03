@@ -67,6 +67,13 @@ class SlideRef(BaseModel):
     slide_number: int
 
 
+class Exclusion(BaseModel):
+    """Something a unit leaves out because another unit teaches it."""
+
+    what: str  # e.g. "the MGF proof"
+    unit: str  # the id of the unit that teaches it
+
+
 class KnowledgeUnit(BaseModel):
     id: str  # short slug, e.g. "ku-gradient-descent"
     title: str
@@ -89,6 +96,19 @@ class KnowledgeUnit(BaseModel):
     misconception: str | None = None
     # another method or idea it is naturally compared with (e.g. "linear search"); "" when none
     alternative: str | None = None
+    # The unit as a learning objective (plan/lecture-objectives-plan.md L1). Empty on KUs made before the lecture plan
+    # step; then every brief is what it was.
+    # one sentence, "After this video you can ...", one main verb (state, explain why, prove, compute, choose, trace)
+    objective: str = ""
+    # concept: what it is and why it holds; application: use it on a problem; reasoning: a proof, comparing methods,
+    # finding the error. None: not known.
+    unit_type: Literal["concept", "application", "reasoning"] | None = None
+    # the ideas, results and examples this unit's video teaches (short phrases)
+    covers: list[str] = Field(default_factory=list)
+    # ids of units it may recall in one line, not teach (prerequisites, or a folded lemma's statement)
+    supporting: list[str] = Field(default_factory=list)
+    # what it leaves out because another unit teaches it
+    excludes: list[Exclusion] = Field(default_factory=list)
 
 
 def with_correction(ku: KnowledgeUnit, material: str) -> str:

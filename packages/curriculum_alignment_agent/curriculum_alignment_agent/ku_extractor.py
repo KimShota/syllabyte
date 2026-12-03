@@ -5,8 +5,9 @@ Week-1 scope.
 One Claude call per slide deck: the syllabus text (for course-level context)
 plus the *entire deck as a PDF document block* (so the model sees diagrams,
 equations, and layout — not just a text dump) produces a KUList. Each KU
-must be scoped to a single 60-90s short and must cite the slide(s) it came
-from — that's the grounding contract the rest of the pipeline relies on.
+is one learning objective, taught in one ~2 minute video, and must cite the
+slide(s) it came from — that's the grounding contract the rest of the
+pipeline relies on.
 
 Note: this only works for decks parsed from (or converted to) a PDF, since
 the model needs the actual deck file, not just extracted text. A PPTX deck
@@ -24,15 +25,27 @@ from syllabyte_common.models import CourseCorpus, KnowledgeUnit, KUList, RunMani
 
 SYSTEM_PROMPT = """\
 You are the Curriculum Alignment Agent in SyllaByte, a system that turns a \
-professor's own course materials into short (60-90 second) educational \
+professor's own course materials into short (about 2 minute) educational \
 videos. You will be given a course syllabus and one lecture slide deck \
 (as a PDF, so you can see diagrams, equations, and layout).
 
 Your job: extract a set of Knowledge Units (KUs) from this deck. A Knowledge \
-Unit is a single, self-contained teachable concept that:
-  - Can be fully explained in a 60-90 second narrated video (roughly \
-150-220 spoken words) — NOT a whole lecture's worth of material. If a topic \
-needs more than that, split it into multiple narrower KUs.
+Unit is one learning objective, with its own video, that:
+  - Can be fully taught in a ~2 minute narrated video (about 290 spoken \
+words; up to ~150 seconds when the content needs it) — NOT a whole \
+lecture's worth of material. An example, a special case, a corollary or a \
+lemma used only by one unit belongs inside that unit, not in a unit of its \
+own; a proof or derivation the slides work through is its own unit when it \
+is essential to the lecture.
+  - Has an objective: one sentence, "After this video you can ...", with one \
+main verb (state, explain why, prove, compute, choose, trace). Two verbs \
+joined by "and" mean two objectives.
+  - Has a unit_type: "concept" (what it is and why it holds), "application" \
+(use it on a problem) or "reasoning" (a proof, comparing methods, finding \
+the error).
+  - Lists in covers the ideas, results and examples its video teaches, as \
+short phrases. Leave supporting and excludes empty: a later step that sees \
+the whole lecture fills them.
   - Cites the specific slide number(s) in THIS deck that it draws from. \
 Every KU must have at least one source_refs entry with this deck's name.
   - Is tagged with the Bloom's Taxonomy level the syllabus/slides are \
@@ -57,9 +70,10 @@ correcting: never invent one.
   - Has an alternative: another method or idea from the course it is \
 naturally compared with, in a few words (e.g. "linear search"); "" when none.
 
-Extract as many well-scoped KUs as the deck naturally supports — do not pad \
-with filler or slice a concept into implausibly small pieces just to add \
-more.\
+Extract the fewest units that together cover the lecture's essential \
+concepts, applications and reasoning tasks, each one objective. Two units \
+must not teach the same thing from the same slides. Do not pad with filler \
+or slice a concept into small pieces.\
 """
 
 
