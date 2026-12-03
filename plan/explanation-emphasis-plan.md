@@ -1,7 +1,9 @@
 # Explanation emphasis: a student's choice of intuition, balanced or formal detail
 
-Status: PLAN (2026-12-03), branch `explanation-emphasis` from `precheck-short` 7e3ceb31 (which carries
-instructional-sequences and term-glossary). Nothing built yet.
+Status (2026-12-03): steps 1-4 BUILT on branch `explanation-emphasis` (from `precheck-short` 7e3ceb31, which carries
+instructional-sequences and term-glossary): core dd9a1611, server 5e079bd7, pipeline 3d73b75a, mobile (this commit).
+Not pushed, not merged. Step 5 (live videos) waits for the user's OK. The mobile screen was checked in the web build
+on the in-app mock (first visit, pick, continue into the check, next lecture preselected); not yet on a phone.
 
 ## What and why
 

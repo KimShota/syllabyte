@@ -75,7 +75,8 @@ export default function QuizIntro() {
         label={started ? `Continue (${sitting!.answered} of ${sitting!.total} done)` : "Start"}
         trailingIcon="arrow-forward"
         disabled={!sitting}
-        onPress={() => router.replace({ pathname: "/quiz/question", params: { sitting: id } })}
+        // before the first answer the student picks how this check's videos explain things (quiz/emphasis.tsx)
+        onPress={() => router.replace({ pathname: !started && sitting?.emphasis_open ? "/quiz/emphasis" : "/quiz/question", params: { sitting: id } })}
         style={{ marginHorizontal: 20 }}
       />
     </View>

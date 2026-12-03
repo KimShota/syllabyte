@@ -13,6 +13,7 @@ import { PrecheckGate, useDemoPrecheck } from "@/components/PrecheckGate";
 import { useScrollToFocus } from "@/components/useScrollToFocus";
 import { api } from "@syllabyte/core/api/client";
 import { COURSE, KUS, useCourseVersion } from "@/data/course";
+import { emphasisLabel } from "@/data/emphasis";
 import { findLecture, kuMinutes, kuStatuses, lectureProgress } from "@/data/selectors";
 import type { Ku, KuStatus } from "@/data/types";
 import { useQuery } from "@/state/app";
@@ -52,6 +53,8 @@ export default function LectureRoadmap() {
   const saved = useLectureMisconceptionVideos(COURSE.id, Number(n));
   // the finished check's results (score per topic, answers with explanations); null until it is finished
   const results = useQuery(() => api.getSittingReview(`lecture-${n}`), [n]);
+  // the explanation emphasis chosen before the check (plan/explanation-emphasis-plan.md D7), shown with its results
+  const chosen = useQuery(() => api.getSitting(`lecture-${n}`), [n])?.emphasis ?? null;
 
   const lecture = findLecture(Number(n));
   const statuses = lecture ? kuStatuses(lecture, p) : {};
@@ -120,7 +123,9 @@ export default function LectureRoadmap() {
         <Icon name="fact-check" size={24} color={colors.primary} />
         <View style={{ flex: 1, gap: 4 }}>
           <T variant="bodySemibold">Your check results · {results.answers.filter((x) => x.correct === true).length}/{results.answers.length}</T>
-          <T variant="caption" color={colors.onSurfaceVariant}>Each question with the right answer and why.</T>
+          <T variant="caption" color={colors.onSurfaceVariant}>
+            Each question with the right answer and why.{chosen ? ` Videos: ${emphasisLabel(chosen).toLowerCase()}.` : ""}
+          </T>
         </View>
         <Icon name="chevron-right" size={24} color={colors.primary} />
       </Pressable> : null}
