@@ -1,4 +1,4 @@
-import type { Course, KuLevel, Level, SittingState } from "../types";
+import type { Course, Emphasis, KuLevel, Level, SittingState } from "../types";
 import { week0Lectures } from "./assessment";
 import { lecturesInOrder } from "./lectures";
 
@@ -14,6 +14,33 @@ export interface VideoRequest {
   ku_id: string;
   lecture_n: number;
   level: Level;
+  /** how the video explains things: the emphasis of the sitting that set the KU's level (kuEmphasis) */
+  emphasis: Emphasis;
+}
+
+/**
+ * The emphasis a KU's video is made with (plan/explanation-emphasis-plan.md D4): the one chosen for the sitting that
+ * set its level, its own lecture's check, else the baseline that covered its lecture. A review question in a later
+ * check never changes it. Balanced when that sitting has none (it predates the choice) or there is no such sitting.
+ */
+export function kuEmphasis(course: Course, sittings: Record<string, SittingState>, kuId: string): Emphasis {
+  const ku = course.kus.find((k) => k.id === kuId);
+  if (!ku) return "balanced";
+  const own = sittings[`lecture-${ku.lecture_n}`];
+  if (own && (own.finished_at || own.settled_ku_ids?.includes(kuId) || own.answered_ids.length)) return own.emphasis ?? "balanced";
+  const w0 = sittings.week0;
+  if (w0 && (w0.lectures ?? week0Lectures(course)).includes(ku.lecture_n)) return w0.emphasis ?? "balanced";
+  return own?.emphasis ?? "balanced";
+}
+
+/**
+ * The student's last choice in the course: the emphasis of their latest-started sitting that has one (on a tie, the
+ * one added last: sittings are kept in the order they were made).
+ */
+export function lastEmphasis(sittings: Record<string, SittingState>): Emphasis | null {
+  let last: SittingState | null = null;
+  for (const st of Object.values(sittings)) if (st.emphasis && (!last || st.started_at >= last.started_at)) last = st;
+  return last?.emphasis ?? null;
 }
 
 export function lecturesWithSetLevels(course: Course, sittings: Record<string, SittingState>): Set<number> {
@@ -38,5 +65,5 @@ export function videoRequests(
   return [...course.kus]
     .filter((k) => (set.has(k.lecture_n) || settled.has(k.id)) && levels[k.id] && made[k.id] === undefined)
     .sort((a, b) => (rank.get(a.lecture_n) ?? 0) - (rank.get(b.lecture_n) ?? 0))
-    .map((k) => ({ ku_id: k.id, lecture_n: k.lecture_n, level: levels[k.id].level }));
+    .map((k) => ({ ku_id: k.id, lecture_n: k.lecture_n, level: levels[k.id].level, emphasis: kuEmphasis(course, sittings, k.id) }));
 }

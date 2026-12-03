@@ -1,7 +1,7 @@
 import type { DriftAnswer, LearningContext, LearningPlaybackInput, LearningCheckInInput, LearningCheckIn, LearningPrompt, LearningReflection, FeedbackAction, PromptAction, SessionEndReason, SessionSummary } from "../learning";
 import type { Instrument } from "../content/instruments";
 import type {
-  AppSettings, BatteryRecord, MisconceptionClip, MisconceptionRequest, MisconceptionVideoView, CalibrationView, Choice, Condition, Confidence, Course, CourseMapView, DemoState, Difficulty, Item,
+  AppSettings, BatteryRecord, MisconceptionClip, MisconceptionRequest, MisconceptionVideoView, CalibrationView, Choice, Condition, Confidence, Course, CourseMapView, DemoState, Difficulty, Emphasis, Item,
   AppReportCategory, Jol, KuLevel, Level, LevelsView, LevelUpdateCard, NextSessionCardView, PlaylistView, QuestionReportCategory, ReportCategory,
   SittingReview, SittingView, StartResultView, VariantView,
 } from "../types";
@@ -106,6 +106,11 @@ export interface Api {
   /** Ends the sitting and publishes the levels (D11). */
   finishSitting(id: string): Promise<void>;
   skipSitting(id: string): Promise<void>;
+  /**
+   * How the sitting's videos should explain things (plan/explanation-emphasis-plan.md). Only before its first answer:
+   * after it, or once it ended, it throws. A sitting answered without one counts as balanced.
+   */
+  setSittingEmphasis(id: string, emphasis: Emphasis): Promise<void>;
   /** A finished lecture check's score per topic and its answers with explanations; null for the baseline or a check not finished. */
   getSittingReview(id: string): Promise<SittingReview | null>;
   pickAllLevels(level: Level, fromQuestion: number): Promise<void>;

@@ -475,7 +475,16 @@ export interface SittingState {
   settled_ku_ids?: string[];
   /** Level changes collected while individual KUs settle, shown when the check finishes. */
   level_updates?: LevelUpdate[];
+  /**
+   * How this sitting's videos explain things, chosen by the student before its first answer and fixed after it
+   * (plan/explanation-emphasis-plan.md). Missing on sittings from before the choice existed: they count as balanced.
+   */
+  emphasis?: Emphasis;
 }
+
+/** What a student asks videos to stress: intuition, a balance, or formal detail (plan/explanation-emphasis-plan.md). */
+export type Emphasis = "intuition" | "balanced" | "formal";
+export const EMPHASES: readonly Emphasis[] = ["intuition", "balanced", "formal"];
 
 /** A KU level that moved at a lecture boundary: one row of the "What changed and why" card. */
 export interface LevelUpdate {
@@ -514,7 +523,8 @@ export type EventVerb =
   | "hint_used" | "rewatch_part" | "receipt_opened" | "full_version_requested" | "about_opened"
   | "claim_slide_viewed" | "claim_verdict" | "error_reported" | "difficulty_rated" | "jol_answered"
   | "self_explanation_saved" | "next_session_answered" | "course_video_added" | "data_downloaded" | "model_reset"
-  | "study_shown" | "study_started" | "study_submitted" | "study_snoozed" | "term_opened";
+  | "study_shown" | "study_started" | "study_submitted" | "study_snoozed" | "term_opened"
+  | "emphasis_chosen";
 
 export interface AppEvent {
   id: string;
@@ -560,6 +570,8 @@ export interface DemoState {
   levels: Record<string, KuLevel>;
   /** the level each KU's video was made at for this student; a video is made once and never remade (D15) */
   made: Record<string, Level>;
+  /** the emphasis each KU's video was made with, beside `made` (missing = balanced; older states have none) */
+  made_emphasis?: Record<string, Emphasis>;
   progress: Record<string, ProgressRecord>;
   /** "What changed and why" cards, newest last */
   level_updates: PendingLevelUpdates[];
@@ -728,6 +740,12 @@ export interface SittingView {
    * `preparing` "writing". Null once the check is open.
    */
   questions_ready?: QuestionsReady | null;
+  /** the emphasis chosen for this sitting's videos, or null while not chosen (plan/explanation-emphasis-plan.md) */
+  emphasis?: Emphasis | null;
+  /** whether the emphasis can still be chosen or changed: only before the sitting's first answer */
+  emphasis_open?: boolean;
+  /** the student's last choice in this course (their latest sitting with one), to preselect; null before the first */
+  last_emphasis?: Emphasis | null;
 }
 
 export interface QuestionsReady {

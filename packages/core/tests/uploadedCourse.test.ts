@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { assembleCourse, type CourseInput, type DeckResult } from "../src/logic/assemble";
 import { dependentCounts, prelecturePlan } from "../src/logic/assessment";
-import { videoRequests } from "../src/logic/videoRequests";
+import { kuEmphasis, lastEmphasis, videoRequests } from "../src/logic/videoRequests";
 import type { Fixtures, Item, QuestionNeed } from "../src/types";
 import { item } from "./helpers";
 
@@ -265,7 +265,7 @@ describe("an uploaded course through the API", () => {
     const first = (await api.getSitting("lecture-1")).current!.item;
     await api.answerSitting("lecture-1", first.id, first.correct_index, 1000);
     const early = want();
-    expect(early).toEqual([{ ku_id: first.ku_id, lecture_n: 1, level: store.getState().levels[first.ku_id!].level }]);
+    expect(early).toEqual([{ ku_id: first.ku_id, lecture_n: 1, level: store.getState().levels[first.ku_id!].level, emphasis: "balanced" }]);
     expect(store.getState().sittings["lecture-1"].finished_at).toBeNull();
 
     writeBanks(input, saved);
@@ -294,5 +294,69 @@ describe("an uploaded course through the API", () => {
     const input2 = { ...two, config: { upcoming_lecture_override: 2 } };
     await answerAll("lecture-2", "right", input2, [...saved]);
     expect(want()).toEqual(["ku-a-0", "ku-a-1", "ku-b-0", "ku-b-1"]);
+  });
+
+  describe("explanation emphasis (plan/explanation-emphasis-plan.md)", () => {
+    const one = { decks: [{ lecture_n: 1, result: deck("a", 2) }] };
+
+    it("is chosen before the first answer, shown on the sitting, and fixed once the check starts", async () => {
+      fxMod.setFixtures(course(one, 1));
+      const saved = writeBanks(one, []);
+      let s = await api.getSitting("lecture-1");
+      expect([s.emphasis, s.emphasis_open, s.last_emphasis]).toEqual([null, true, null]);
+      await api.setSittingEmphasis("lecture-1", "intuition");
+      await api.setSittingEmphasis("lecture-1", "formal"); // still open: changing it before the first answer is fine
+      s = await api.getSitting("lecture-1");
+      expect([s.emphasis, s.emphasis_open, s.last_emphasis]).toEqual(["formal", true, "formal"]);
+      await api.answerSitting("lecture-1", s.current!.item.id, s.current!.item.correct_index, 1000);
+      s = await api.getSitting("lecture-1");
+      expect([s.emphasis, s.emphasis_open]).toEqual(["formal", false]);
+      await expect(api.setSittingEmphasis("lecture-1", "intuition")).rejects.toThrow(/fixed/);
+      await answerAll("lecture-1", "right", one, saved);
+      await expect(api.setSittingEmphasis("lecture-1", "balanced")).rejects.toThrow(/fixed/);
+    });
+
+    it("refuses a value that is not one of the three", async () => {
+      fxMod.setFixtures(course(one, 1));
+      await expect(api.setSittingEmphasis("lecture-1", "visual" as never)).rejects.toThrow(/unknown emphasis/);
+      expect(store.getState().sittings).toEqual({});
+    });
+
+    it("logs each choice, saying whether it kept the last one", async () => {
+      fxMod.setFixtures(course(one, 1));
+      await api.setSittingEmphasis("lecture-1", "formal");
+      await api.setSittingEmphasis("lecture-1", "formal");
+      const chosen = store.getState().events.filter((e) => e.verb === "emphasis_chosen").map((e) => e.result);
+      expect(chosen).toEqual([
+        { lecture: 1, emphasis: "formal", same_as_last: false, first: true },
+        { lecture: 1, emphasis: "formal", same_as_last: true, first: false },
+      ]);
+    });
+
+    it("gives each KU's video its own lecture's choice, never a later check's, and offers the last choice next", async () => {
+      fxMod.setFixtures(course(one, 1));
+      await api.setSittingEmphasis("lecture-1", "formal");
+      const saved = await answerAll("lecture-1", "right", one);
+      const two = { decks: [...one.decks, { lecture_n: 2, result: deck("b", 2) }], questions: saved };
+      const withTwo = course(two, 2);
+      fxMod.setFixtures(withTwo);
+      await api.getMe();
+      expect((await api.getSitting("lecture-2")).last_emphasis).toBe("formal");
+      await api.setSittingEmphasis("lecture-2", "intuition");
+      await answerAll("lecture-2", "right", { ...two, config: { upcoming_lecture_override: 2 } }, [...saved]);
+      const st = store.getState();
+      const by = Object.fromEntries(videoRequests(withTwo.course, st.sittings, st.levels, st.made).map((r) => [r.ku_id, r.emphasis]));
+      expect(by).toEqual({ "ku-a-0": "formal", "ku-a-1": "formal", "ku-b-0": "intuition", "ku-b-1": "intuition" });
+      expect(st.sittings["lecture-2"].answered_ids.length).toBeGreaterThan(0);
+      expect(lastEmphasis(st.sittings)).toBe("intuition");
+    });
+
+    it("counts a check answered without a choice (an older app) as balanced", async () => {
+      fxMod.setFixtures(course(one, 1));
+      await answerAll("lecture-1", "right", one);
+      const st = store.getState();
+      expect(videoRequests(course(one, 1).course, st.sittings, st.levels, st.made).map((r) => r.emphasis)).toEqual(["balanced", "balanced"]);
+      expect(kuEmphasis(course(one, 1).course, st.sittings, "no-such-ku")).toBe("balanced");
+    });
   });
 });

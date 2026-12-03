@@ -24,7 +24,9 @@ import {
 } from "../logic/playlist";
 import { changesCount, tailoringRows } from "../logic/receipt";
 import { weekOf } from "../logic/time";
+import { kuEmphasis, lastEmphasis } from "../logic/videoRequests";
 import { getState, isOnboarded, mutate, now } from "../store";
+import { EMPHASES } from "../types";
 import type {
   Choice, ClaimView, Item, ItemTier, KuLevel, KuLevelRow, Level, LectureLevels, PlaylistEntry, PrecheckView, QuestionNeed, QuestionsReady,
   ReportRecord, ResponseRecord, ReviewStatus, SittingState, Video, VideoCardView, VariantView,
@@ -178,8 +180,15 @@ const levelOf = (kuId: string): Level => S().levels[kuId]?.level ?? 2;
 /** A video is made once, at the KU's level when it is first needed, and never remade (plan D15). */
 function ensureMade(kuId: string): void {
   mutate((s) => {
-    if (s.made[kuId] === undefined) s.made[kuId] = (s.levels[kuId]?.level ?? 2) as Level;
+    if (s.made[kuId] === undefined) pinMade(s, kuId);
   });
+}
+
+/** Pins a KU's video to the level and emphasis it is made at (plan/explanation-emphasis-plan.md D5). */
+function pinMade(s: ReturnType<typeof S>, kuId: string): void {
+  s.made[kuId] = (s.levels[kuId]?.level ?? 2) as Level;
+  const emphasis = kuEmphasis(fixtures().course, s.sittings, kuId);
+  if (emphasis !== "balanced") s.made_emphasis = { ...s.made_emphasis, [kuId]: emphasis };
 }
 
 function rebuildPlaylist(keepManual = false): void {
@@ -189,7 +198,7 @@ function rebuildPlaylist(keepManual = false): void {
     s.playlist = next;
     for (const e of next.entries) {
       const ku = videoById(e.video_id).ku_id;
-      if (s.made[ku] === undefined) s.made[ku] = (s.levels[ku]?.level ?? 2) as Level;
+      if (s.made[ku] === undefined) pinMade(s, ku);
     }
   });
 }
@@ -327,6 +336,15 @@ const sittingLecture = (id: string): number | null => (id === "week0" ? null : N
 const baselineLectures = (): number[] => S().sittings.week0?.lectures ?? week0Lectures(fixtures().course, fixtures().items);
 const planOf = (id: string): AssessmentPlan =>
   id === "week0" ? week0Plan(fixtures().course, fixtures().items, baselineLectures()) : prelecturePlan(fixtures().course, sittingLecture(id)!);
+/** A sitting's emphasis fields for its view (plan/explanation-emphasis-plan.md D2-D3). */
+function emphasisOf(id: string) {
+  const st = S().sittings[id];
+  return {
+    emphasis: st?.emphasis ?? null,
+    emphasis_open: !st || (!st.answered_ids.length && !st.finished_at && !st.skipped),
+    last_emphasis: lastEmphasis(S().sittings),
+  };
+}
 const sittingLabel = (id: string) => (id === "week0" ? "Start check" : `${lectureTitle(sittingLecture(id)!)} check`);
 
 function ensureSitting(id: string): void {
@@ -466,11 +484,12 @@ export const mockApi: Api = {
     if (gate) {
       return {
         id, kind: sittingKind(id), lecture_n: sittingLecture(id), label: sittingLabel(id), total: plan.slots.length,
-        answered: 0, done: false, current: null, preparing: "writing", waiting_for: null, questions_ready: gate,
+        answered: 0, done: false, current: null, preparing: "writing", waiting_for: null, questions_ready: gate, ...emphasisOf(id),
       };
     }
     const next = currentOf(id);
     return {
+      ...emphasisOf(id),
       id, kind: sittingKind(id), lecture_n: sittingLecture(id), label: sittingLabel(id), total: plan.slots.length,
       answered: st?.answered_ids.length ?? 0, done: Boolean(st?.finished_at) || next === null,
       current: next?.item ? { item: next.item, lecture_n: next.lecture_n, lecture_title: lectureTitle(next.lecture_n), role: next.role } : null,
@@ -528,6 +547,18 @@ export const mockApi: Api = {
       track("levels_updated", { type: "lecture", id: String(st.lecture_n) }, { up: updates.filter((u) => u.direction === "up").length, down: updates.filter((u) => u.direction === "down").length });
     }
     track("cat_finished", { type: "sitting", id }, { answered: S().sittings[id].answered_ids.length });
+  },
+
+  async setSittingEmphasis(id, emphasis) {
+    if (!EMPHASES.includes(emphasis)) throw new Error(`unknown emphasis "${emphasis}"`);
+    const st = S().sittings[id];
+    if (st && (st.answered_ids.length || st.finished_at || st.skipped)) throw new Error(`sitting ${id} has started: its emphasis is fixed`);
+    const last = lastEmphasis(S().sittings);
+    ensureSitting(id);
+    mutate((s) => {
+      s.sittings[id].emphasis = emphasis;
+    });
+    track("emphasis_chosen", { type: "sitting", id }, { lecture: sittingLecture(id), emphasis, same_as_last: last === emphasis, first: last === null });
   },
 
   async getSittingReview(id) {
