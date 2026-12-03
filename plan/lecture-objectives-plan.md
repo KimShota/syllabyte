@@ -77,6 +77,9 @@ One model call per lecture sees the whole deck, the candidate KUs and earlier le
 2. **The final units**, each with the L1 fields and `from`: the candidate ids it was made from.
 3. **Where each essential is taught** (unit id), and why any slide is left out (title, outline, admin, a repeat of an
    earlier lecture).
+4. **Syllabus outcomes this lecture addresses** (O2): each quoted from the syllabus, with the units that teach it, or
+   `uncovered` with a reason when the slides touch it but no unit teaches it. Empty when the syllabus lists no
+   outcomes. The syllabus text already reaches extraction (`deck_kus.py`, `=== SYLLABUS ===`); no new parser.
 
 Its rules, in the prompt:
 - **Merge** two candidates that share an objective, or teach the same result from the same slides.
@@ -86,9 +89,12 @@ Its rules, in the prompt:
 - **Keep separate** a reasoning task with real content of its own (a proof the slides work through, a method
   comparison): a student who wants the result should not have to sit through the proof.
 - **Split** only when one objective cannot be taught in ~150 s (360 words) at Level 2.
-- **Don't repeat earlier lectures**: material an earlier unit teaches becomes a prerequisite, not a unit. A lecture
-  that only reviews has no new units for it.
+- **Don't repeat earlier lectures** (O3): material an earlier unit teaches becomes a prerequisite, not a unit, and no
+  "review" unit is made. A lecture that only reviews has no new units for it. What the slides add to an old idea (a
+  new condition, a new form) is new material, folded into the new unit that uses it.
 - **Cover the lecture**: every essential is some unit's objective or in its `covers`.
+- **Slides are the source; syllabus outcomes are a check** (O2): never make a unit for an outcome the slides do not
+  teach; record it as `uncovered` instead. Course-wide outcomes that belong to other lectures are not listed.
 
 ### L3. Code checks on the plan (deterministic; a failure asks the model once more with the problems, then the
 plan is kept with flags, as other steps do)
@@ -97,6 +103,8 @@ plan is kept with flags, as other steps do)
 - No two units have the same slide set unless one is the other's `reasoning` unit.
 - `excludes` and `supporting` name units of this lecture or earlier ones, not themselves.
 - The objective is one sentence; a second "and" between verbs is flagged (two objectives).
+- Each listed outcome is found in the syllabus text (normalised match) and names units of this lecture; `uncovered`
+  outcomes are kept as flags in the lecture's plan record for the instructor, not errors.
 - Count is in a band set by the deck: soft flag outside ~0.4-1.0 units per content slide (Ch9 today: 1.08).
 - Prerequisites are remapped through merges (a prerequisite on a merged-away id points to the unit that took it).
 
@@ -156,8 +164,11 @@ objective". The CLI path (`extract_kus_from_deck`) gets the same text, so benchm
   lecture changes enough to matter (it gets shorter).
 
 ## Open questions (for the user)
-- O1. Reasoning units (proofs) at Level 1: make them at L1, or show them only from L2? Today every KU gets a video at
-  the student's level.
-- O2. Should the planner see the syllabus's stated learning outcomes as a list to cover (when the syllabus has one),
-  or only the slides?
-- O3. A lecture that both reviews earlier material and adds to it: a short "review" unit, or only prerequisite links?
+- O1. DECIDED (user, 2026-12-03): essential proof and derivation units are made at all three levels, like every
+  other unit; no level gating. Only a proof the lecture treats as essential gets its own `reasoning` unit; a minor one
+  is folded into the unit it supports (`supporting` / `covers`) or left out.
+- O2. DECIDED (user, 2026-12-03): slides are the source; the syllabus's stated outcomes are a check. The planner maps
+  the outcomes this lecture addresses to its units and flags any it touches but does not teach; it never invents a
+  unit to fill a gap. No outcomes in the syllabus: no change.
+- O3. DECIDED (user, 2026-12-03): prerequisite links only, no review units. The video may name the earlier unit in
+  one line ("builds on ..."); anything the slides add to the old idea goes in the new unit that uses it.
