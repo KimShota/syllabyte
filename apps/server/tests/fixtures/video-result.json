@@ -262,7 +262,9 @@
           "deck_name": "deck-1",
           "slide_number": 2
         }
-      ]
+      ],
+      "figure_svg": null,
+      "figure_alt": null
     },
     {
       "id": "ns-ku-bst-insert",
@@ -291,7 +293,9 @@
           "deck_name": "deck-1",
           "slide_number": 2
         }
-      ]
+      ],
+      "figure_svg": null,
+      "figure_alt": null
     },
     {
       "id": "pi-ku-bst-insert",
@@ -320,7 +324,9 @@
           "deck_name": "deck-1",
           "slide_number": 2
         }
-      ]
+      ],
+      "figure_svg": null,
+      "figure_alt": null
     }
   ],
   "flags": [

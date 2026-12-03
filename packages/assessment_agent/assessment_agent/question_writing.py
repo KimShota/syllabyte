@@ -14,7 +14,7 @@ from syllabyte_common.learner import Item, ItemTier
 from syllabyte_common.llm import structured, text_block
 from syllabyte_common.models import KnowledgeUnit, RunManifest, SlideRef
 
-from assessment_agent.bank import TIER_BLOOM, TIERS, BankMCQ
+from assessment_agent.bank import TIER_BLOOM, TIERS, BankMCQ, figure_fields
 from assessment_agent.bank_writing import (
     BANK_SYSTEM,
     EXPLANATION_AND_HINT,
@@ -110,7 +110,7 @@ def question_item(item_id: str, ku_id: str, tier: ItemTier, gen: QuestionGen, *,
     return Item(
         id=item_id, ku_id=ku_id, topic_id="", context="assessment", stem=m.stem, options=options, correct_index=t,
         allows_not_sure=True, explanation=m.explanation, hint=m.hint, difficulty_prior=beta, discrimination=1.0, tier=tier,
-        source_refs=[SlideRef(deck_name=deck_name, slide_number=n) for n in gen.slides],
+        source_refs=[SlideRef(deck_name=deck_name, slide_number=n) for n in gen.slides], **figure_fields(m),
     )
 
 

@@ -61,6 +61,8 @@ class Item(BaseModel):
     # Set on the per-KU item bank; None on the legacy onboarding/re-check/video items.
     tier: ItemTier | None = None
     source_refs: list[SlideRef] = Field(default_factory=list)
+    figure_svg: str | None = None  # the graph or chart the question asks the student to read (question_figure.py)
+    figure_alt: str | None = None  # the same figure in words, for a screen reader
 
     @model_validator(mode="after")
     def _index_in_range(self) -> "Item":

@@ -45,6 +45,10 @@ export interface Item {
   /** per-KU item bank tier; null on the legacy onboarding / re-check / video items */
   tier: ItemTier | null;
   source_refs: SlideRef[];
+  /** the graph or chart the question asks the student to read, as SVG (assessment_agent/question_figure.py) */
+  figure_svg?: string | null;
+  /** the same figure in words, for a screen reader */
+  figure_alt?: string | null;
 }
 
 /** A topic is a lecture (plan/per-ku-profiling-plan.md D2): the unit one CAT ability is estimated for. */
@@ -759,6 +763,8 @@ export interface SittingReview {
     ku_id: string | null;
     topic_title: string;
     stem: string;
+    figure_svg?: string | null;
+    figure_alt?: string | null;
     options: string[];
     chosen: Choice;
     correct_index: number;

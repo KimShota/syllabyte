@@ -20,6 +20,7 @@ export function sittingReview(
     if (!r) continue;
     answers.push({
       item_id: id, ku_id: it.ku_id, topic_title: titleOf(it), stem: it.stem, options: it.options,
+      ...(it.figure_svg ? { figure_svg: it.figure_svg, figure_alt: it.figure_alt ?? null } : {}),
       chosen: r.choice, correct_index: it.correct_index, correct: r.correct, explanation: it.explanation,
     });
   }

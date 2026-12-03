@@ -7,6 +7,7 @@ import { Button } from "@/components/Button";
 import { Glow } from "@/components/Glow";
 import { Icon, type IconName } from "@/components/Icon";
 import { ProgressBar } from "@/components/ProgressBar";
+import { QuestionFigure } from "@/components/QuestionFigure";
 import { QuestionText } from "@/components/QuestionText";
 import { T } from "@/components/T";
 import { firstUpNext } from "@/data/selectors";
@@ -116,6 +117,7 @@ function Answer({ answer: a, number }: { answer: SittingReview["answers"][number
         </T>
       </View>
       <QuestionText variant="bodySemibold">{a.stem}</QuestionText>
+      {a.figure_svg ? <QuestionFigure svg={a.figure_svg} alt={a.figure_alt} /> : null}
       <View style={{ gap: 4 }}>
         <T variant="caption" color={colors.onSurfaceVariant}>Your answer</T>
         {a.chosen === "not_sure" ? <T>Not sure yet</T> : <QuestionText>{option(a.chosen)}</QuestionText>}

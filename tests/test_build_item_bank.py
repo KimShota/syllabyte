@@ -126,7 +126,7 @@ class TestPrompt:
             assert needle in p
 
     def test_lets_a_stem_carry_a_setup_but_always_ends_in_a_question(self):
-        assert "at most 90 words" in script.BANK_SYSTEM and "under 28 words" not in script.BANK_SYSTEM
+        assert "never exceed 40" in script.BANK_SYSTEM and "never more than 12 words" in script.BANK_SYSTEM
         assert "always ends with a question mark" in script.BANK_SYSTEM
 
     def test_does_not_ask_for_per_item_difficulty(self):

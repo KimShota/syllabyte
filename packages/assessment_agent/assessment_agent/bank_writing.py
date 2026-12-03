@@ -11,32 +11,63 @@ from collections.abc import Callable
 from syllabyte_common.llm import structured, text_block
 from syllabyte_common.models import KnowledgeUnit, RunManifest
 
-from assessment_agent.bank import MAX_STEM_WORDS, TIER_BLOOM, TIERS, BankMCQ, KuBankGen, stem_problems
+from assessment_agent.bank import (
+    MAX_BLOCK_LINES,
+    MAX_OPTION_WORDS,
+    MAX_STEM_WORDS,
+    TIER_BLOOM,
+    TIERS,
+    BankMCQ,
+    KuBankGen,
+    stem_problems,
+)
 from assessment_agent.item_writing import ITEM_SYSTEM, critic_pass, generate_with_critic, mcq_text
 from assessment_agent.precheck_quality import precheck_bank_problems, precheck_problems
 
 _STEM_RULE = "- The stem is concise and self-contained; include the data and assumptions needed to answer."
 assert _STEM_RULE in ITEM_SYSTEM, "item_writing.ITEM_SYSTEM changed; update the stem rule here"
 _NEW_STEM_RULE = (
-    f"- The stem is self-contained and at most {MAX_STEM_WORDS} words of prose, excluding fenced code/data: students read it on a phone. Use only as much setup as the task needs. If it sets up a "
-    "situation or states a claim, the question comes after it, and it always ends with a question mark."
+    f"- Short: students read it on a phone. The stem is self-contained; aim for about 25 words and never exceed {MAX_STEM_WORDS} (a formula counts as one word; "
+    f"a fenced code/data block of at most {MAX_BLOCK_LINES} lines doesn't count): one short setup, then the question. Cut every word the "
+    "task does not need. If it sets up a situation or states a claim, the question comes after it, and it always ends with a question "
+    f"mark. Options are short phrases, never more than {MAX_OPTION_WORDS} words each."
 )
+# Pilot students worked pre-check sums out on paper (2026-12-03): a phone check is answered in the head.
+NO_PAPER = (
+    "- Answerable in the head, without pen and paper, in about half a minute: at most one or two steps of mental arithmetic on "
+    "small, round numbers. Never ask for a multi-step calculation, a long sum, a derivation or anything a student would work "
+    "out on paper; ask instead which setup, expression or method is right, for an estimate, or for a value read off a figure."
+)
+FIGURE_RULE = (
+    "- figure: draw what the student must look at instead of spelling it out. A graph or tree's nodes and edges, a function's "
+    "or distribution's shape, or more than about four data values go in the figure, never listed in the stem (not 'A→B, B→C, "
+    "...'). A question with nothing to look at has kind none, with the figure's other fields empty. Use it instead of a long verbal setup. Give its data exactly (code draws it, so every number must be the "
+    "one you mean): a chart has series of x and y values, or a curve as expr, y as a Python expression in x; a graph has "
+    "nodes and edges; fields a figure doesn't use stay empty ("" or []). The stem refers to it as the graph or the chart and doesn't repeat its numbers. Labels are short, and "
+    "it must not show or label the answer."
+)
+_BLOCK_RULE = "Supply a matrix, graph edge list or data table as a small fenced text block when needed; never refer to an absent diagram."
+assert _BLOCK_RULE in ITEM_SYSTEM, "item_writing.ITEM_SYSTEM changed; update the block rule here"
+_NEW_BLOCK_RULE = ("Supply a matrix or small data table as a fenced text block when needed, and a graph, network, chart or curve as "
+                   "the figure; never refer to a diagram that isn't there.")
 BANK_SYSTEM = "\n".join(
     l.replace(_STEM_RULE, _NEW_STEM_RULE)  # keeps what follows on the line: "Do not say 'according to the slide'…"
+    .replace(_BLOCK_RULE, _NEW_BLOCK_RULE)
     for l in ITEM_SYSTEM.splitlines()
     if not l.startswith(("- difficulty_prior", "- hint:"))
-) + "\n- Set hint=null. Pre-checks measure prior understanding; do not provide hints or teach the answer in the stem."
+) + "\n- Set hint=null. Pre-checks measure prior understanding; do not provide hints or teach the answer in the stem.\n" + NO_PAPER + "\n" + FIGURE_RULE
 
 
 TIER_TASKS = {
     "basic": "- basic: recognize one fact, definition or simple example of the idea, so a student who learned it elsewhere can answer. Do not require a multi-step calculation or diagnose a design failure at this tier.",
-    "applied": "- applied: handle a new case in the slides' own setting: classify it, compute with it, or read it. It must need more than the basic question's lookup, and must not be the same lookup with another value.",
+    "applied": "- applied: handle a new case in the slides' own setting: classify it, choose the right method or expression for it, read it (from a figure, if that is quicker than words), or work it out in one or two mental steps. It must need more than the basic question's lookup, and must not be the same lookup with another value.",
     "advanced": '- advanced: judge a claim or design, spot what is wrong with an argument, or predict what changes when a condition changes. Vary the shape across units; do not always open with "A colleague claims".',
 }
 STAY_IN_SLIDES = (
     "The student takes this check BEFORE the lecture and has never seen these slides. Test the ideas the slides teach, "
     "never the slides themselves: the stem, the options, the explanation and the hint must all make sense to someone who "
-    "has not seen them. Never rely on a slide or an absent diagram, figure, panel, chart, plot, table or image, and never name an "
+    "has not seen them. Never rely on a slide or an absent diagram, figure, panel, chart, plot, table or image (the figure you "
+    "attach in `figure` is not absent: the student sees it with the question), and never name an "
     "example, dataset or story the way the slides do (\"the house example\", \"the robot\"). When a question needs a "
     "case, describe it fully in the stem, briefly: retell the slides' own case, or use a short new case in the same "
     "setting, so long as answering it needs only the idea the slides teach and nothing from another domain. Where the "
@@ -70,7 +101,8 @@ PRECHECK_CRITIC_CHECKS = (
     "it); (6) the keyed option does not stand out by being longer, more detailed or more hedged than the others, and the "
     "wrong options are not marked out by irrelevant qualifiers. Different formula lengths and necessary quantifiers "
     "are not giveaways; "
-    f"(7) the stem is at most {MAX_STEM_WORDS} words of prose, excluding fenced code/data, and includes all needed context; "
+    f"(7) the stem is at most {MAX_STEM_WORDS} words (a formula counts as one), each option at most {MAX_OPTION_WORDS}, and the "
+    "stem includes all needed context; "
     "(8) the question tests one idea: the key does not bundle two points, and no wrong option is partly true; "
     "(9) standard CS and mathematical notation is allowed. Verify the meaning, domains, dimensions, quantifiers and "
     "code semantics, and ensure problem-specific symbols are defined. Standard technical terms may name the "
@@ -80,7 +112,13 @@ PRECHECK_CRITIC_CHECKS = (
     "option away through a wording match; it tests the student's existing understanding; (12) the task matches its "
     "stated tier: basic is recognition/understanding, applied uses a concrete case, advanced judges or predicts; "
     "(13) questions test ideas from this knowledge unit, not incidental slide trivia, and one question does not "
-    "reveal the answer to another in the bank. Reject a question for a genuine cue or tier mismatch."
+    "reveal the answer to another in the bank; "
+    "(14) it can be answered in the head, without pen and paper: reject one that needs more than one or two mental "
+    "arithmetic steps on small numbers, or intermediate results written down; "
+    "(15) a figure, if attached, is one the question needs, agrees with the stem, does not show or label the answer, and "
+    "its data make the keyed answer right (it is given as data; code draws exactly that); a stem that lists a graph's edges or "
+    "a run of data values in words should have drawn them as the figure. "
+    "Reject a question for a genuine cue or tier mismatch."
 )
 
 

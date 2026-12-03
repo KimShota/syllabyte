@@ -28,6 +28,16 @@ describe("a finished lecture check's results", () => {
     expect(r.answers[1]).toMatchObject({ explanation: "A1 because", correct_index: 0, topic_title: "Markov" });
   });
 
+  it("shows a question's figure with it in the review, and nothing extra for a question without one", () => {
+    items.fig = item("fig", "lecture-3", "assessment", { ku_id: "ku-a", figure_svg: "<svg/>", figure_alt: "a chart" });
+    const r = review(["fig", "b1"], [
+      resp("fig", "lecture-3", "assessment", 0, { at: 101, correct: true }),
+      resp("b1", "lecture-3", "assessment", 0, { at: 102, correct: true }),
+    ]);
+    expect(r.answers[0]).toMatchObject({ figure_svg: "<svg/>", figure_alt: "a chart" });
+    expect("figure_svg" in r.answers[1]).toBe(false);
+  });
+
   it("reads this sitting's answer, not one from an earlier sitting, and names a question without a KU by its lecture", () => {
     const r = review(["old"], [
       resp("old", "lecture-1", "assessment", 1, { at: 50 }),

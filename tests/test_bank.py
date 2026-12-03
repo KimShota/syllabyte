@@ -8,6 +8,7 @@ from assessment_agent.bank import (
     KuBankGen,
     assemble_ku_items,
     balance_positions,
+    prose_words,
     bank_item_id,
     lecture_topic_id,
     order_tiers,
@@ -144,11 +145,36 @@ class TestPrecheckQuestions:
     """The check comes before the lecture, on a phone (2026-10-21 review of the ML trial's lecture 1 check)."""
 
     def test_a_long_stem_is_sent_back(self):
+        # 90 words until pilot students found them too long to read on a phone (2026-12-03)
         m = mcq()
-        m.stem = " ".join(["word"] * 91) + "?"
-        assert mcq_problems(m) == ["the stem has 91 words; keep it to 90 or fewer"]
-        m.stem = " ".join(["word"] * 29) + "?"
+        m.stem = " ".join(["word"] * 41) + "?"
+        assert mcq_problems(m) == ["the stem has 41 words; keep it to 40 or fewer (a figure can show what the words describe)"]
+        m.stem = " ".join(["word"] * 39) + "?"
         assert mcq_problems(m) == []
+
+    def test_a_formula_counts_as_one_word_and_a_short_block_as_none(self):
+        m = mcq()
+        m.stem = ("```text\nn   S_n\n10  35\n```\n"
+                  "Let $\\frac{S_n - n \\mu}{\\sigma \\sqrt{n}}$ be standardized; what does it approach?")
+        assert mcq_problems(m) == []
+        m.stem = "```text\n" + "\n".join(str(k) for k in range(9)) + "\n```\nWhich row is the median?"
+        assert mcq_problems(m) == ["a code or data block in the stem is at most 8 lines"]
+
+    def test_punctuation_after_a_formula_is_not_a_word(self):
+        assert prose_words("Tasks $b$, $c$ and $e$ depend on each other in a loop") == 12
+        assert prose_words("Is it $x$ — or $y$ ?") == 5
+
+    def test_a_long_option_is_sent_back(self):
+        m = mcq()
+        m.options = ["one", " ".join(["word"] * 13), "two"]
+        assert mcq_problems(m) == ["keep each option to 12 words or fewer: option B (13 words)"]
+
+    def test_a_figure_that_cannot_be_drawn_is_sent_back(self):
+        from assessment_agent.question_figure import FigureSeries, QuestionFigure
+
+        m = mcq()
+        m.figure = QuestionFigure(kind="chart", series=[FigureSeries(kind="line", expr="__import__('os')")])
+        assert any("can't be drawn" in p for p in mcq_problems(m))
 
     def test_a_question_about_slides_the_student_has_not_seen_is_sent_back(self):
         for stem in (

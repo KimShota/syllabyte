@@ -78,7 +78,13 @@ def critic_pass(
 def mcq_text(id_: str, m: MCQ) -> str:
     opts = "\n".join(f"   {'ABC'[i]}. {o}{'  <-- keyed' if i == m.correct_index else ''}" for i, o in enumerate(m.options))
     hint = getattr(m, "hint", None)
-    return f"[{id_}] {m.stem}\n{opts}\n   explanation: {m.explanation}" + (f"\n   hint: {hint}" if hint else "")
+    figure = getattr(m, "figure", None)
+    shown = ""
+    if figure is not None and figure.kind != "none":  # a pre-check question's figure, as code draws it (question_figure.py)
+        from assessment_agent.question_figure import figure_text
+
+        shown = f"\n   figure shown with the question: {figure_text(figure)}"
+    return f"[{id_}] {m.stem}{shown}\n{opts}\n   explanation: {m.explanation}" + (f"\n   hint: {hint}" if hint else "")
 
 
 def generate_with_critic(

@@ -25,9 +25,11 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping, Sequence
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from syllabyte_common.learner import Item, ItemTier
 from syllabyte_common.models import SlideRef
+
+from assessment_agent.question_figure import QuestionFigure, drawn, figure_problems, figure_text, render_figure
 
 TIERS: tuple[ItemTier, ...] = ("basic", "applied", "advanced")
 TIER_BLOOM: dict[ItemTier, str] = {
@@ -51,6 +53,11 @@ class BankMCQ(BaseModel):
     correct_index: int = Field(ge=0, le=2)
     explanation: str  # one or two sentences, shown after the answer
     hint: str | None = None  # a nudge that does not give the answer away
+    # the graph, chart or network the question asks the student to read; kind "none" when it has none (question_figure.py).
+    # Required in the schema and never null, which keeps the three-question response under the API's schema limits.
+    figure: QuestionFigure = Field(default_factory=QuestionFigure)
+
+    model_config = ConfigDict(json_schema_extra=lambda s: s.setdefault("required", []).append("figure"))
 
 
 class KuBankGen(BaseModel):
@@ -86,7 +93,12 @@ def tier_difficulties(ku_difficulty: float) -> dict[ItemTier, float]:
     return order_tiers({t: tier_beta(t, ku_difficulty) for t in TIERS})
 
 
-MAX_STEM_WORDS = 90
+# Words of prose a student reads on a phone, a formula counting as one word and a fenced code/data block not at all
+# (it has its own limit). 90 until 2026-12-03, when pilot students found the questions too long; a figure now carries
+# what a long setup used to describe.
+MAX_STEM_WORDS = 40
+MAX_OPTION_WORDS = 12
+MAX_BLOCK_LINES = 8
 # Slide-dependent wording is never self-contained. Whether a graph/table/example is
 # fully described in the question is checked by the reviewer, not a keyword blacklist.
 _UNSEEN_MATERIAL = re.compile(r"\b(?:the|this|that|these)\s+(?:[\w-]+\s+){0,2}?slides?\b", re.IGNORECASE)
@@ -125,6 +137,15 @@ def latex_problems(text: str) -> list[str]:
     return out
 
 
+_FENCED = re.compile(r"```[^\n]*\n([\s\S]*?)```")
+
+
+def prose_words(text: str) -> int:
+    """The words a student reads: a formula counts as one, a fenced block as none."""
+    prose = _CODE.sub(" ", _FENCED.sub(" ", text)).replace("\\$", " ")
+    return sum(1 for w in _MATH.sub(" F ", prose).split() if re.search(r"\w", w))  # "$b$," is one word, not two
+
+
 def mcq_problems(m: BankMCQ) -> list[str]:
     """What the code can see is wrong with a pre-check question, worded as instructions for the rewrite. The student
     takes the check before the lecture, on a phone, so the question must stand on its own, be short, and not give
@@ -134,8 +155,13 @@ def mcq_problems(m: BankMCQ) -> list[str]:
         # the model likes to end an advanced stem on a claim with no question, so the student has to guess the task
         out.append("the stem must end with a question that tells the student what to do")
     prose = re.sub(r"```[^\n]*\n[\s\S]*?```", "", m.stem)
-    if len(prose.split()) > MAX_STEM_WORDS:
-        out.append(f"the stem has {len(prose.split())} words; keep it to {MAX_STEM_WORDS} or fewer")
+    if (n := prose_words(m.stem)) > MAX_STEM_WORDS:
+        out.append(f"the stem has {n} words; keep it to {MAX_STEM_WORDS} or fewer (a figure can show what the words describe)")
+    if long := [f"option {'ABC'[i]} ({n} words)" for i, o in enumerate(m.options) if (n := prose_words(o)) > MAX_OPTION_WORDS]:
+        out.append(f"keep each option to {MAX_OPTION_WORDS} words or fewer: {', '.join(long)}")
+    if any(len(b.strip("\n").splitlines()) > MAX_BLOCK_LINES for b in _FENCED.findall(m.stem)):
+        out.append(f"a code or data block in the stem is at most {MAX_BLOCK_LINES} lines")
+    out += figure_problems(m.figure)
     refs = sorted({hit.group(0) for text in (prose, *m.options) for hit in _UNSEEN_MATERIAL.finditer(text)})
     if refs:
         out.append(
@@ -179,10 +205,17 @@ def assemble_ku_items(ku_id: str, topic_id: str, gen: KuBankGen, deck_name: str 
             Item(
                 id=bank_item_id(ku_id, t), ku_id=ku_id, topic_id=topic_id, context="assessment", stem=m.stem,
                 options=list(m.options), correct_index=m.correct_index, allows_not_sure=True, explanation=m.explanation,
-                hint=m.hint, difficulty_prior=betas[t], discrimination=1.0, tier=t, source_refs=refs,
+                hint=m.hint, difficulty_prior=betas[t], discrimination=1.0, tier=t, source_refs=refs, **figure_fields(m),
             )
         )
     return items
+
+
+def figure_fields(m: BankMCQ) -> dict:
+    """An Item's figure: the SVG the phone draws and the same figure in words, for a screen reader."""
+    if drawn(m.figure) is None:
+        return {}
+    return {"figure_svg": render_figure(m.figure), "figure_alt": figure_text(m.figure)}
 
 
 def balance_positions(items: Iterable[Item], ku_order: Sequence[str]) -> None:

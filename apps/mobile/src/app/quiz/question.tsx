@@ -1,3 +1,4 @@
+import { QuestionFigure } from "@/components/QuestionFigure";
 import { QuestionText } from "@/components/QuestionText";
 import { questionLabel } from "@syllabyte/core/questionContent";
 import { useEffect, useRef, useState } from "react";
@@ -126,6 +127,7 @@ export default function QuizQuestion() {
       <ScrollView contentContainerStyle={styles.body}>
         <View style={styles.stemCard}>
           <QuestionText variant="cardTitle" accessibilityRole="header" textStyle={{ letterSpacing: -0.2 }}>{item.stem}</QuestionText>
+          {item.figure_svg ? <QuestionFigure svg={item.figure_svg} alt={item.figure_alt} /> : null}
         </View>
 
         <View style={styles.options} accessibilityRole="radiogroup">
@@ -250,7 +252,7 @@ const styles = StyleSheet.create({
   segments: { flexDirection: "row", gap: 4 },
   seg: { flex: 1, height: 6, borderRadius: 3 },
   body: { padding: 16, gap: 24, flexGrow: 1, justifyContent: "center" },
-  stemCard: { backgroundColor: colors.surfaceContainerLowest, borderRadius: radius.xl, padding: 20, ...shadow.card },
+  stemCard: { backgroundColor: colors.surfaceContainerLowest, borderRadius: radius.xl, padding: 20, gap: 16, ...shadow.card },
   options: { gap: 10 },
   option: {
     flexDirection: "row",
