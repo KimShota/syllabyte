@@ -199,6 +199,13 @@ What the runs changed:
   uncomputed (Poisson P(X=1), normal approx P(X<=22)); three re-teach a recall-only unit for a few beats (Chebyshev
   re-explains Markov). No video strayed into another video's content.
 - So the units are cut right; what is left is depth inside a video: a "prove" objective in ~110 s at L2.
+- Fix (15e2c7ac, 15a3e330): a planned unit's video brief says what reaching its objective takes, ahead of "key steps
+  only": proofs state their conditions, show every step with its reason and end on the conclusion; applications state
+  the formula in general and compute the final number; concepts are stated in general with their conditions; the
+  pause is answered with the result; one worked example is enough (writer and critic). Remade (videos-L2-v2, -v3):
+  WLLN now derives Var = σ²/n and concludes; Poisson states e^-λ λ^k/k!, checks the condition and computes 0.1353,
+  0.2707 (critic: "the objective is reached"); convergence in probability states the definition for every ε;
+  Chebyshev computes the 5/9 band. ~$1.6 for the remakes.
 
 ## Open questions (for the user)
 - O1. DECIDED (user, 2026-12-03): essential proof and derivation units are made at all three levels, like every
