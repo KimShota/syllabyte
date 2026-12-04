@@ -1,4 +1,4 @@
-import type { Course, Emphasis, KuLevel, Level, SittingState } from "../types";
+import type { AppSettings, Course, Emphasis, KuLevel, Level, SittingState, Tone } from "../types";
 import { week0Lectures } from "./assessment";
 import { lecturesInOrder } from "./lectures";
 
@@ -16,7 +16,12 @@ export interface VideoRequest {
   level: Level;
   /** how the video explains things: the emphasis of the sitting that set the KU's level (kuEmphasis) */
   emphasis: Emphasis;
+  /** how its characters talk: the student's setting when it is asked for (plan/dialogue-tone-plan.md) */
+  tone: Tone;
 }
+
+/** The tone of the videos a student asks for from now on: their setting, casual when they have none. */
+export const studentTone = (settings: Partial<AppSettings> | undefined): Tone => (settings?.dialogue_tone === "academic" ? "academic" : "casual");
 
 /**
  * The emphasis a KU's video is made with (plan/explanation-emphasis-plan.md D4): the one chosen for the sitting that
@@ -56,6 +61,7 @@ export function videoRequests(
   sittings: Record<string, SittingState>,
   levels: Record<string, KuLevel>,
   made: Record<string, Level>,
+  tone: Tone = "casual",
 ): VideoRequest[] {
   const set = lecturesWithSetLevels(course, sittings);
   const settled = new Set(course.config.questions_on_demand
@@ -65,5 +71,5 @@ export function videoRequests(
   return [...course.kus]
     .filter((k) => (set.has(k.lecture_n) || settled.has(k.id)) && levels[k.id] && made[k.id] === undefined)
     .sort((a, b) => (rank.get(a.lecture_n) ?? 0) - (rank.get(b.lecture_n) ?? 0))
-    .map((k) => ({ ku_id: k.id, lecture_n: k.lecture_n, level: levels[k.id].level, emphasis: kuEmphasis(course, sittings, k.id) }));
+    .map((k) => ({ ku_id: k.id, lecture_n: k.lecture_n, level: levels[k.id].level, emphasis: kuEmphasis(course, sittings, k.id), tone }));
 }

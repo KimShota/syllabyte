@@ -92,6 +92,7 @@ class Sequence:
     check: str = ""  # what the video's quick-check question asks
     critique: str = ""  # what the critic judges this sequence by
     emphasis: str = "balanced"  # what the viewer asked it to stress (EMPHASES; with_emphasis)
+    tone: str = "casual"  # how the characters talk (TONES; with_tone). Not in `name`: the pictures are planned alike
 
     @property
     def name(self) -> str:
@@ -523,10 +524,11 @@ def _critique(level: int, refute: bool, compare: bool) -> str:
     )
 
 
-def choose(level: int, ku=None, *, has_prereqs: bool = False, emphasis: str = "balanced") -> Sequence:
+def choose(level: int, ku=None, *, has_prereqs: bool = False, emphasis: str = "balanced",
+           tone: str = "casual") -> Sequence:
     """The sequence for a viewer at `level` (1-3) on `ku` (a models.KnowledgeUnit, or None for the defaults: a
-    concept, its misconception left to the writer, nothing to compare with), stressing `emphasis` (with_emphasis).
-    The rules are the module docstring's."""
+    concept, its misconception left to the writer, nothing to compare with), stressing `emphasis` (with_emphasis),
+    its characters talking in `tone` (with_tone). The rules are the module docstring's."""
     if level not in (1, 2, 3):
         raise ValueError(f"level must be 1, 2 or 3, not {level!r}")
     kind = getattr(ku, "kind", None) or "concept"
@@ -551,7 +553,7 @@ def choose(level: int, ku=None, *, has_prereqs: bool = False, emphasis: str = "b
         parts = _parts_l3(kind, refute, misconception or None, alternative)
     seq = Sequence(level=level, kind=kind, refute=refute, compare=compare, parts=parts, reason="; ".join(why),
                    language=LANGUAGE[level], check=CHECK[level], critique=_critique(level, refute, compare))
-    return with_emphasis(seq, emphasis)
+    return with_tone(with_emphasis(seq, emphasis), tone)
 
 
 # --------------------------------------------------------------------------
@@ -661,6 +663,34 @@ def with_emphasis(seq: Sequence, emphasis: str) -> Sequence:
                    critique=f"{seq.critique}. {_EMPHASIS_CRITIQUE[emphasis]} {LENGTH_RUBRIC}")
 
 
+# --------------------------------------------------------------------------
+# The viewer's dialogue tone (plan/dialogue-tone-plan.md)
+#
+# Casual is the dialogue as it was: Gen-Z students, with casual phrases from slang.json in the lines the plan marks.
+# Academic keeps everything else (the parts, the misconception, the predict line, the pictures, the length) and
+# changes how the lines are said: no casual phrases, no jokes. Only the writer and the critic see it; the pictures are
+# planned as for casual (storyboard_plan step 3; storyboard.no_phrases takes the phrase slots out of the line plan).
+# --------------------------------------------------------------------------
+
+TONES = ("casual", "academic")
+
+_ACADEMIC_LANGUAGE = (" The viewer asked for an ACADEMIC, STRAIGHTFORWARD dialogue: clear, professional lines, as a "
+                      "lecturer and a serious student would talk in office hours. No slang, no casual phrases, no jokes.")
+_ACADEMIC_CRITIQUE = ("The viewer asked for an academic, straightforward dialogue: any slang, casual phrase or joke is "
+                      "an issue under learner_appropriateness; plain, professional, friendly wording is right, and is "
+                      "not a fault for lacking casual phrases.")
+
+
+def with_tone(seq: Sequence, tone: str) -> Sequence:
+    """`seq` for the viewer's dialogue tone. Casual hands back `seq` itself, unchanged."""
+    if tone not in TONES:
+        raise ValueError(f"tone must be one of {', '.join(TONES)}, not {tone!r}")
+    if tone == "casual":
+        return seq
+    return replace(seq, tone=tone, reason=f"{seq.reason}; academic tone", language=seq.language + _ACADEMIC_LANGUAGE,
+                   critique=f"{seq.critique}. {_ACADEMIC_CRITIQUE}")
+
+
 def as_sequence(seq_or_level, has_prereqs: bool = False) -> Sequence:
     """A Sequence as it is, or the default one for a level."""
     return seq_or_level if isinstance(seq_or_level, Sequence) else choose(int(seq_or_level), has_prereqs=has_prereqs)
@@ -714,4 +744,4 @@ def planned_lines(part: Part) -> list[Slot]:
 
 
 __all__ = ["BUILD", "EMPHASES", "LAST_BUILD", "LENGTH_RUBRIC", "LEVEL_NAMES", "PARTS", "PHASES", "Part", "Sequence",
-           "Slot", "as_sequence", "choose", "part_lines", "planned_lines", "with_emphasis"]
+           "Slot", "TONES", "as_sequence", "choose", "part_lines", "planned_lines", "with_emphasis", "with_tone"]

@@ -47,9 +47,14 @@ if (reviewEmail || reviewPassword) {
 // SYLLABYTE_EXPLANATION_EMPHASIS=off (also 0, false, no): students are not asked how a lecture's videos should explain
 // things (plan/explanation-emphasis-plan.md); a lecture with no choice makes balanced videos, choices already made are
 // kept. Read at start: restart the server to change it.
-const emphasisOff = ["off", "0", "false", "no"].includes((process.env.SYLLABYTE_EXPLANATION_EMPHASIS ?? "").trim().toLowerCase());
+const switchedOff = (name: string) => ["off", "0", "false", "no"].includes((process.env[name] ?? "").trim().toLowerCase());
+const emphasisOff = switchedOff("SYLLABYTE_EXPLANATION_EMPHASIS");
 if (emphasisOff) console.log("Explanation emphasis is off: no picker before a check.");
-const courses = new Courses(db, Date.now, emphasisOff ? { explanation_emphasis: false } : {});
+// SYLLABYTE_DIALOGUE_TONE=off (also 0, false, no): the profile's "How should the characters speak?" setting is hidden
+// and a new choice refused (plan/dialogue-tone-plan.md); a student's earlier choice is kept. Restart to change it.
+const toneOff = switchedOff("SYLLABYTE_DIALOGUE_TONE");
+if (toneOff) console.log("Dialogue tone is off: students can't choose how the characters speak.");
+const courses = new Courses(db, Date.now, { ...(emphasisOff ? { explanation_emphasis: false } : {}), ...(toneOff ? { dialogue_tone: false } : {}) });
 // U16's caps; the researcher can raise them
 const cap = (name: string, fallback: number) => (process.env[name] ? Number(process.env[name]) : fallback);
 const caps = {

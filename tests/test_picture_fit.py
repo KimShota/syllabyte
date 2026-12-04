@@ -308,7 +308,7 @@ def test_the_first_draft_is_kept_when_the_redo_breaks_the_dialogue(monkeypatch):
     monkeypatch.setattr(script_writer, "gather_source_material", lambda c, k: ("slides", []))
     real = script_writer.validate_dialogue
     monkeypatch.setattr(script_writer, "validate_dialogue",
-                        lambda s, refute=None: real(s, refute) if len(calls) == 1 else ["segment 2 is too short"])
+                        lambda s, refute=None, tone="casual": real(s, refute, tone) if len(calls) == 1 else ["segment 2 is too short"])
     picture = PicturePlan(family="array_bars", also=[], reason="a list searched cell by cell")
     script = storyboard.write_storyboard(KU, None, level=2, picture=picture, example=None)
     assert len(calls) == 2 and "seventeen" in " ".join(b.narration for s in script.segments for b in s.beats)

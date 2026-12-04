@@ -39,11 +39,12 @@ from script_generation_agent.prompts import (
     _DIALOGUE_INTRO,
     _DIALOGUE_LEVEL_RULES,
     _STORYBOARD_DRAWING,
-    _STORYBOARD_SLANG,
     SHARED_RUBRIC,
     build_script_prompt,
     level_brief,
     picture_brief,
+    shared_rubric,
+    voice_section,
 )
 from script_generation_agent.sequence import Sequence, as_sequence
 from syllabyte_common.llm import structured, text_block
@@ -290,6 +291,7 @@ def writer_system_prompt(level: int | Sequence, prereq_titles: list[str] | None,
     prereqs = "; ".join(f"“{t}”" for t in prereq_titles or [])
     prereq_line = (f"This idea builds on {prereqs}: the plan has a line where {explainer} recaps it in one plain "
                    "sentence." if prereqs else "This idea builds on nothing earlier in the course: no recap.")
+    seq_tone = getattr(level, "tone", "casual")
     rules = _DIALOGUE_LEVEL_RULES.replace("Give the video a `colour_key`",
                                           "The pictures already have a `colour_key` (given with the beats)")
     return (
@@ -299,8 +301,8 @@ def writer_system_prompt(level: int | Sequence, prereq_titles: list[str] | None,
         + "The viewer's level\n"
         + level_brief(as_sequence(level, bool(prereq_titles)), prereq_line, explainer=explainer, peer=peer) + "\n"
         + rules
-        + _STORYBOARD_SLANG.format(lexicon=lexicon)
-        + SHARED_RUBRIC + "\n"
+        + voice_section(seq_tone, lexicon, explainer=explainer, peer=peer)
+        + shared_rubric(seq_tone) + "\n"
         + _WRITE_EXAMPLE_NOTE
         + example
     )
@@ -522,6 +524,7 @@ def write_storyboard_planned(
     example=None,
     focus: str | None = None,
     emphasis: str = "balanced",
+    tone: str = "casual",
 ) -> TemplatedDialogueScript:
     """storyboard.write_storyboard in two calls: the picture planned, settled and described, then the lines
     written to it (module docstring). Same arguments; `example` is the traced worked example (or None)."""
@@ -545,6 +548,8 @@ def write_storyboard_planned(
         drop_false_cheers,
         fix_slang,
         match_lines,
+        no_phrases,
+        plain_example,
         settle_picture,
         skeleton,
         with_phrases,
@@ -567,7 +572,7 @@ def write_storyboard_planned(
     # the video's instructional sequence: which moves it makes, from the level and the KU (sequence.py)
     from script_generation_agent.sequence import choose
 
-    seq = choose(level, ku, has_prereqs=bool(prereq_titles), emphasis=emphasis)
+    seq = choose(level, ku, has_prereqs=bool(prereq_titles), emphasis=emphasis, tone=tone)
     _log(ku.id, [f"sequence {seq.name}: {seq.reason}"])
     plan = with_phrases(skeleton(seq), phrase_key)
     allowed = set(picture.templates)
@@ -644,9 +649,13 @@ def write_storyboard_planned(
         said = describe_script(segments)
         _log(ku.id, [f"settled: {_picture_calls(segments)}"])
 
-    # 3. The lines, written to the pictures.
+    # 3. The lines, written to the pictures. The academic tone (plan/dialogue-tone-plan.md) changes only this step on:
+    # the pictures above are planned exactly as for the casual tone, so the two videos show the same thing.
+    if seq.tone == "academic":
+        plan = no_phrases(plan)
     wsystem = writer_system_prompt(seq, prereq_titles, explainer=explainer, peer=peer, lexicon=lexicon_for_prompt(),
-                                   example=write_example(level, picture.family, explainer=explainer, peer=peer))
+                                   example=plain_example(write_example(level, picture.family, explainer=explainer,
+                                                                       peer=peer), seq.tone))
     listing = beats_listing(script, plan, said)
     wprompt = head + "The pictures, beat by beat:\n" + listing + "\n\nWrite every beat's line now."
     feedback, problems, best, long_draft, trim = "", [], None, None, False
@@ -657,8 +666,8 @@ def write_storyboard_planned(
                            system=wsystem, stage=f"{WRITE_STAGE}_l{level}", ku_id=ku.id, model=writer_model,
                            max_tokens=6000, manifest=manifest)
         written = _with_lines(script, lines, plan)
-        _log(ku.id, fix_slang(written, plan, (explainer, peer)))
-        found = validate_dialogue(written, seq.refute)
+        _log(ku.id, fix_slang(written, plan, (explainer, peer), tone=seq.tone))
+        found = validate_dialogue(written, seq.refute, seq.tone)
         problems = [p for p in found if not _over_limit(p, written) and not (attempt and _a_little_long(p))]
         if attempt == 0 and (long := too_long(written, plan)):
             if not problems:
@@ -695,7 +704,7 @@ def write_storyboard_planned(
         _log(ku.id, [f"segment {s} beat {b + 1}: {why}" for (s, b), why in unsaid.items()])
         notes = {**unsaid, **(notes or {})}
     script = match_lines(best, ku_id=ku.id, model=model, manifest=manifest, allowed=allowed, segments=segments,
-                         accept=lambda s: not [p for p in validate_dialogue(s, seq.refute)
+                         accept=lambda s: not [p for p in validate_dialogue(s, seq.refute, seq.tone)
                                                if not _over_limit(p, s) and not _a_little_long(p)], notes=notes)
     # a line that cheers its answer ("that tracks") keeps the cheer only if its picture shows that answer; on a
     # copy, since match_lines may hand back `best` itself and a changed line must be spoken again below
@@ -711,7 +720,7 @@ def write_storyboard_planned(
     if verdict != "target":
         _log(ku.id, [f"{out.word_count} words: {verdict.replace('_', ' ')} ({LENGTH_TARGET_WORDS} target, "
                      f"{LENGTH_MAX_WORDS} most)"])
-    out.sequence = {"name": seq.name, "reason": seq.reason, "emphasis": seq.emphasis, "words": out.word_count,
+    out.sequence = {"name": seq.name, "reason": seq.reason, "emphasis": seq.emphasis, "tone": seq.tone, "words": out.word_count,
                     "length": verdict}
     return out
 

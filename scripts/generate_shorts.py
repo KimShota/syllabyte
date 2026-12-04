@@ -209,6 +209,7 @@ def make_ku_video(
     on_script=None,
     focus: str | None = None,
     emphasis: str = "balanced",
+    tone: str = "casual",
 ) -> Path | None:
     """One KU's video: script (at `level` when given) -> tts -> animate ->
     assemble, under `ku_dir`, reusing whatever each stage already wrote there
@@ -221,7 +222,8 @@ def make_ku_video(
     exists, before the voices and the render. `focus` (storyboard visuals only) is extra direction for the script,
     such as the misconception a clip must address (script_generation_agent/misconception.py). `emphasis` (storyboard
     visuals only): what the viewer asked the video to stress, intuition, balanced or formal detail
-    (script_generation_agent/sequence.py with_emphasis)."""
+    (script_generation_agent/sequence.py with_emphasis). `tone` (storyboard visuals only): how the characters talk,
+    casual (the Gen-Z dialogue) or academic (sequence.py with_tone; plan/dialogue-tone-plan.md)."""
     # Stage 3: script + critique
     critic_future = None
     script_path = ku_dir / "script.json"
@@ -244,11 +246,11 @@ def make_ku_video(
                 # render, so the video never waits for it (nothing is rewritten from it; it is recorded).
                 script = write_storyboard(ku, corpus, level=level or 2, prereq_titles=prereq_titles,
                                           manifest=manifest, on_lines_ready=early_voices.start, focus=focus,
-                                          emphasis=emphasis)
+                                          emphasis=emphasis, tone=tone)
                 if not skip_critic:
                     critic_job = ThreadPoolExecutor(max_workers=1)
                     critic_future = critic_job.submit(critique_storyboard, script, corpus, ku, level=level or 2,
-                                                      manifest=manifest, emphasis=emphasis)
+                                                      manifest=manifest, emphasis=emphasis, tone=tone)
                     critic_job.shutdown(wait=False)
                 critique_result = CritiqueResult(ku_id=ku.id, passed=True)
             else:

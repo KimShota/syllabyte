@@ -124,6 +124,12 @@ def _budget(plan: list[SegmentPlan]) -> list[SegmentPlan]:
     return plan
 
 
+def no_phrases(plan: list[SegmentPlan]) -> list[SegmentPlan]:
+    """The plan with no casual-phrase line, for the academic tone (plan/dialogue-tone-plan.md). Word ranges stay as
+    they were, so the video keeps its length."""
+    return [SegmentPlan(seg.phase, seg.key, [replace(b, slang=False, phrase="") for b in seg.beats]) for seg in plan]
+
+
 def with_phrases(plan: list[SegmentPlan], key: str) -> list[SegmentPlan]:
     """The plan with each slang line's phrase picked by code (slang.pick_phrases): one that fits the line's move,
     none twice in the video, spread over a course by `key` (the KU id, plus a misconception clip's focus)."""
@@ -214,14 +220,23 @@ def _colour_key(terms: list[TermColour]) -> list[TermColour]:
     return out[:4]
 
 
-def fix_slang(script: TemplatedDialogueScript, plan: list[SegmentPlan], names: tuple[str, ...] = ()) -> list[str]:
+def fix_slang(script: TemplatedDialogueScript, plan: list[SegmentPlan], names: tuple[str, ...] = (),
+              tone: str = "casual") -> list[str]:
     """Puts the casual phrases where the plan says, in code: a slot without one gets its planned phrase (as an
     opener, or a closer on a result or surprise line), a line that may not have one loses it, and none goes past
-    the cap. `names` (the cast's) keep their capital after an opener. Returns what changed."""
+    the cap. `names` (the cast's) keep their capital after an opener. In the academic tone (plan/dialogue-tone-plan.md)
+    every listed phrase comes out, wherever it can without breaking the line. Returns what changed."""
     from script_generation_agent.slang import _pattern
 
     log = []
     beats = [(b, p) for seg, sp in zip(script.segments, plan) for b, p in zip(seg.beats, sp.beats)]
+    if tone == "academic":
+        for beat, _ in beats:
+            for phrase in find_slang(beat.narration):
+                if (stripped := _strip_plain(beat.narration, _pattern(phrase))) is not None and stripped != beat.narration:
+                    beat.narration = stripped
+                    log.append(f"removed {phrase!r}: the academic tone takes none")
+        return log
     used = sum(len(find_slang(b.narration)) for b, p in beats if p.slang)
     for beat, p in beats:
         found = find_slang(beat.narration)
@@ -339,6 +354,58 @@ def _add_phrase(line: str, phrase: str, *, closer: bool, names: tuple[str, ...] 
     keep = first in ("I", "I'm", "I'd", "I’m", "I’d") or first in names or first.startswith(("I'", "I’"))
     rest = line if keep else line[:1].lower() + line[1:]
     return f"{phrase[:1].upper()}{phrase[1:]}, {rest}"
+
+
+def _strip_plain(line: str, pattern) -> str | None:
+    """For the academic tone (plan/dialogue-tone-plan.md): the line without the phrase. A sentence that is little but
+    the phrase goes whole ("Wait, for real? Why does it ...?" -> "Why does it ...?", "Seven. That tracks." -> "Seven."),
+    else the phrase comes out of its sentence ("Just one, no cap: we jump" -> "Just one: we jump"). None when what is
+    left would not stand as a line. The casual tone keeps _strip, which takes a phrase out only as an opener or closer."""
+    import re
+
+    if not pattern.search(line):
+        return line
+
+    def tidy(t: str) -> str:
+        t = re.sub(r"\s+", " ", t).strip()
+        t = re.sub(r"^[,;:—\-\s]+", "", t)
+        t = re.sub(r",\s*([.!?:;])", r"\1", t)
+        t = re.sub(r"\s+([,.!?;:])", r"\1", t)
+        return re.sub(r"([.!?])(\s*[.!?])+", r"\1", t)
+
+    def stands(t: str) -> bool:
+        return (len(t.split()) >= 2 and t[:1].isalnum() and not pattern.search(t)
+                and not re.search(r"[,;:]\s*[,.!?;:]|[,;:]$|(^|\s)[,.!?;:]", t))
+
+    kept = [t for t in re.split(r"(?<=[.!?])\s+", line)
+            if not (pattern.search(t) and len(re.findall(r"\w+", pattern.sub("", t))) <= 2)]
+    for out in (tidy(" ".join(kept)), tidy(pattern.sub("", line, count=1))):
+        if out != line and stands(out):
+            return out[:1].upper() + out[1:]
+    return None
+
+
+def plain_example(example: str, tone: str) -> str:
+    """A prompt's example script as the tone wants it: as it is for casual; for academic (plan/dialogue-tone-plan.md),
+    without its casual phrases and without the lines that name one, so the writer isn't shown slang to copy."""
+    if tone != "academic":
+        return example
+    from script_generation_agent.slang import _pattern
+
+    import re
+
+    out = []
+    for line in example.split("\n"):
+        if line.strip().startswith("casual phrase:"):
+            continue
+        # a line is "<indent><field>: <text>" or bare text: the phrase comes out of the text
+        m = re.match(r"^(\s*[\w ]+:\s+)(.*)$", line)
+        head, text = (m.group(1), m.group(2)) if m else ("", line)
+        for phrase in find_slang(text):
+            stripped = _strip_plain(text, _pattern(phrase))
+            text = stripped if stripped is not None else re.sub(r"\s{2,}", " ", _pattern(phrase).sub("", text)).strip()
+        out.append(head + text)
+    return "\n".join(out)
 
 
 def _strip(line: str, pattern) -> str | None:
@@ -877,6 +944,7 @@ def write_storyboard(
     example=_PLAN,
     focus: str | None = None,
     emphasis: str = "balanced",
+    tone: str = "casual",
 ) -> TemplatedDialogueScript:
     """A dialogue script with its template calls, from one storyboard call (on `writer_model`; `model` makes
     the fix call and, when `picture` isn't given, the picture plan that picks the templates). For a KU that steps
@@ -897,7 +965,8 @@ def write_storyboard(
 
         return write_storyboard_planned(ku, corpus, level=level, prereq_titles=prereq_titles, model=model,
                                         manifest=manifest, on_lines_ready=on_lines_ready, writer_model=writer_model,
-                                        picture=picture, example=example, focus=focus, emphasis=emphasis)
+                                        picture=picture, example=example, focus=focus, emphasis=emphasis,
+                                        tone=tone)
 
     text_context, image_blocks = gather_source_material(corpus, ku)
     if not text_context:
@@ -906,14 +975,15 @@ def write_storyboard(
     picture = picture or plan_picture(ku, model=model, manifest=manifest)
     from script_generation_agent.sequence import choose
 
-    seq = choose(level, ku, has_prereqs=bool(prereq_titles), emphasis=emphasis)
+    seq = choose(level, ku, has_prereqs=bool(prereq_titles), emphasis=emphasis, tone=tone)
     _log(ku.id, [f"sequence {seq.name}: {seq.reason}"])
     plan = with_phrases(skeleton(seq), ku.id + (focus or ""))
+    if seq.tone == "academic":
+        plan = no_phrases(plan)
     system = storyboard_system_prompt(level, prereq_titles, explainer=cast.explainer.name, peer=cast.peer.name,
                                       seq=seq,
-                                      lexicon=lexicon_for_prompt(), example=_example(cast.explainer.name,
-                                                                                     cast.peer.name, level,
-                                                                                     picture.family),
+                                      lexicon=lexicon_for_prompt(), example=plain_example(_example(
+                                          cast.explainer.name, cast.peer.name, level, picture.family), seq.tone),
                                       templates=picture.templates, family=picture.family)
     prompt = build_script_prompt(ku, text_context).replace(
         "Write the 5-segment CLT-bLM script for this Knowledge Unit now.",
@@ -935,10 +1005,10 @@ def write_storyboard(
                            effort=STORYBOARD_EFFORT,
                            max_tokens=16000, manifest=manifest)
         script = assemble(board, plan, ku)
-        for line in fix_slang(script, plan, (cast.explainer.name, cast.peer.name)):
+        for line in fix_slang(script, plan, (cast.explainer.name, cast.peer.name), tone=seq.tone):
             print(f"[storyboard] {ku.id}: {line}", file=sys.stderr, flush=True)
         script, off_trace = _traced(script, trace, ku.id)
-        found = validate_dialogue(script, seq.refute)
+        found = validate_dialogue(script, seq.refute, seq.tone)
         problems = [p for p in found if not _over_limit(p, script)]
         if len(problems) < len(found):
             print(f"[storyboard] {ku.id}: kept at {script.word_count} words, over the {DIALOGUE_MAX_WORDS}-word "
@@ -967,7 +1037,7 @@ def write_storyboard(
                               main=picture.main, trace=trace)
     segments, notes = align_lines(script, segments, trace, ku.id)
     script = match_lines(script, ku_id=ku.id, model=model, manifest=manifest, allowed=allowed, segments=segments,
-                         accept=lambda s: not [p for p in validate_dialogue(s, seq.refute) if not _over_limit(p, s)],
+                         accept=lambda s: not [p for p in validate_dialogue(s, seq.refute, seq.tone) if not _over_limit(p, s)],
                          notes=notes)
     from animation_agent.visuals.calls import describe_script
 
@@ -979,6 +1049,6 @@ def write_storyboard(
     return out
 
 
-__all__ = ["BeatPlan", "SegmentPlan", "assemble", "finish", "fix_slang", "drop_false_cheers", "with_phrases", "match_lines", "mismatches",
+__all__ = ["BeatPlan", "SegmentPlan", "assemble", "finish", "fix_slang", "no_phrases", "plain_example", "drop_false_cheers", "with_phrases", "match_lines", "mismatches",
            "settle_picture", "skeleton", "with_pictures",
            "storyboard_model", "write_storyboard", "DIALOGUE_MAX_WORDS", "DIALOGUE_MIN_WORDS"]

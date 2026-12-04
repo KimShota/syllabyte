@@ -8,7 +8,7 @@ import type { Db } from "./db";
 
 const COLUMNS = [
   "row", "participant_code", "condition", "course_id", "lecture_n", "sitting_id", "ku_id", "level", "emphasis", "chosen",
-  "changed_by_researcher", "started_at", "answered", "finished_at",
+  "changed_by_researcher", "started_at", "answered", "finished_at", "tone",
 ] as const;
 
 const iso = (ms: number | null | undefined) => (typeof ms === "number" ? new Date(ms).toISOString() : null);
@@ -20,7 +20,8 @@ const cell = (v: unknown) => {
 
 /**
  * One "sitting" row per lecture check (its emphasis; chosen=false when it predates the choice and counts as balanced),
- * then one "video" row per KU whose video was made for the student, with the emphasis it was made with. Consenting
+ * then one "video" row per KU whose video was made for the student, with the emphasis and the dialogue tone
+ * (plan/dialogue-tone-plan.md; on a sitting row: the student's tone setting now) it was made with. Consenting
  * participants only, every course they are in.
  */
 export function emphasisCsv(db: Db): string {
@@ -32,6 +33,7 @@ export function emphasisCsv(db: Db): string {
     const profile = JSON.parse(p.json) as Partial<DemoState>;
     if (profile.consent !== "research") continue;
     const who = { participant_code: profile.participant_code ?? null, condition: profile.condition ?? null };
+    const setting = profile.settings?.dialogue_tone === "academic" ? "academic" : "casual";
     for (const d of docs.all(p.user_id) as { course_id: string; json: string }[]) {
       const doc = JSON.parse(d.json) as Partial<DemoState>;
       const sittings = Object.values(doc.sittings ?? {}).sort((a, b) => a.started_at - b.started_at);
@@ -39,13 +41,14 @@ export function emphasisCsv(db: Db): string {
         push({
           row: "sitting", ...who, course_id: d.course_id, lecture_n: st.lecture_n, sitting_id: st.id, ku_id: null, level: null,
           emphasis: st.emphasis ?? "balanced", chosen: Boolean(st.emphasis), changed_by_researcher: Boolean(st.emphasis_changes?.length),
-          started_at: iso(st.started_at), answered: st.answered_ids.length, finished_at: iso(st.finished_at),
+          started_at: iso(st.started_at), answered: st.answered_ids.length, finished_at: iso(st.finished_at), tone: setting,
         });
       }
       for (const [ku, level] of Object.entries(doc.made ?? {})) {
         push({
           row: "video", ...who, course_id: d.course_id, lecture_n: null, sitting_id: null, ku_id: ku, level,
           emphasis: doc.made_emphasis?.[ku] ?? "balanced", chosen: null, changed_by_researcher: null, started_at: null, answered: null, finished_at: null,
+          tone: doc.made_tone?.[ku] ?? "casual",
         });
       }
     }

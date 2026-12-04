@@ -24,9 +24,9 @@ import {
 } from "../logic/playlist";
 import { changesCount, tailoringRows } from "../logic/receipt";
 import { weekOf } from "../logic/time";
-import { kuEmphasis, lastEmphasis } from "../logic/videoRequests";
+import { kuEmphasis, lastEmphasis, studentTone } from "../logic/videoRequests";
 import { getState, isOnboarded, mutate, now } from "../store";
-import { EMPHASES } from "../types";
+import { EMPHASES, TONES } from "../types";
 import type {
   Choice, ClaimView, Item, ItemTier, KuLevel, KuLevelRow, Level, LectureLevels, PlaylistEntry, PrecheckView, QuestionNeed, QuestionsReady,
   ReportRecord, ResponseRecord, ReviewStatus, SittingState, Video, VideoCardView, VariantView,
@@ -184,11 +184,18 @@ function ensureMade(kuId: string): void {
   });
 }
 
-/** Pins a KU's video to the level and emphasis it is made at (plan/explanation-emphasis-plan.md D5). */
+/**
+ * Pins a KU's video to the level, emphasis (plan/explanation-emphasis-plan.md D5) and tone (plan/dialogue-tone-plan.md)
+ * it is made at. A default (balanced, casual) is kept as no entry, so an entry left from before a restart goes.
+ */
 function pinMade(s: ReturnType<typeof S>, kuId: string): void {
   s.made[kuId] = (s.levels[kuId]?.level ?? 2) as Level;
   const emphasis = kuEmphasis(fixtures().course, s.sittings, kuId);
-  if (emphasis !== "balanced") s.made_emphasis = { ...s.made_emphasis, [kuId]: emphasis };
+  const { [kuId]: _e, ...otherEmphases } = s.made_emphasis ?? {};
+  s.made_emphasis = emphasis !== "balanced" ? { ...otherEmphases, [kuId]: emphasis } : otherEmphases;
+  const tone = studentTone(s.settings);
+  const { [kuId]: _t, ...otherTones } = s.made_tone ?? {};
+  s.made_tone = tone !== "casual" ? { ...otherTones, [kuId]: tone } : otherTones;
 }
 
 function rebuildPlaylist(keepManual = false): void {
@@ -473,10 +480,16 @@ export const mockApi: Api = {
 
   async updateSettings(patch) {
     const before = S().settings;
+    if (patch.dialogue_tone !== undefined) {
+      if (!TONES.includes(patch.dialogue_tone)) throw new Error(`unknown tone "${patch.dialogue_tone}"`);
+      if (cfg().dialogue_tone === false) throw new Error("choosing how the characters talk is switched off");
+    }
     mutate((s) => {
       s.settings = { ...s.settings, ...patch };
     });
     if (patch.captions !== undefined && patch.captions !== before.captions) track("captions_toggled", { type: "setting" }, { on: patch.captions, from: "settings" });
+    if (patch.dialogue_tone !== undefined && patch.dialogue_tone !== studentTone(before))
+      track("tone_chosen", { type: "setting" }, { tone: patch.dialogue_tone, from: studentTone(before) });
   },
 
   // ---- adaptive sittings

@@ -320,8 +320,8 @@ describe("the explanation emphasis (plan/explanation-emphasis-plan.md)", () => {
   });
 
   it("reads a job id from before emphasis as balanced, and keeps balanced ids as they were", () => {
-    expect(parseVideoKey("ku-a|2")).toEqual({ kuId: "ku-a", level: 2, emphasis: "balanced" });
-    expect(parseVideoKey("ku-a|3|formal")).toEqual({ kuId: "ku-a", level: 3, emphasis: "formal" });
+    expect(parseVideoKey("ku-a|2")).toEqual({ kuId: "ku-a", level: 2, emphasis: "balanced", tone: "casual" });
+    expect(parseVideoKey("ku-a|3|formal")).toEqual({ kuId: "ku-a", level: 3, emphasis: "formal", tone: "casual" });
     expect(videoKey("ku-a", 2, "balanced")).toBe("ku-a|2");
     expect(videoKey("ku-a", 2, "intuition")).toBe("ku-a|2|intuition");
     expect([videoVariant(2), videoVariant(2, "formal")]).toEqual(["L2", "L2-formal"]);

@@ -27,10 +27,11 @@ export const DECKS = [
 ];
 
 /** Ann has a course with two lectures, has sat the first lecture's check, and so needs its two videos. */
-/** Ann's course with lecture 1's check taken, so its KUs need videos; `emphasis`: what she chose before the check. */
-export async function annNeedingVideos(opts: Parameters<typeof makeServer>[0] = {}, emphasis?: "intuition" | "balanced" | "formal") {
+/** Ann's course with lecture 1's check taken, so its KUs need videos; `emphasis`: what she chose before the check; `tone`: her setting. */
+export async function annNeedingVideos(opts: Parameters<typeof makeServer>[0] = {}, emphasis?: "intuition" | "balanced" | "formal", tone?: "casual" | "academic") {
   const s = makeServer(opts);
   const ann = await student(s, "ann@nyu.edu");
+  if (tone) await ann.rpc("updateSettings", { dialogue_tone: tone });
   expect(await multipart(ann, "/api/courses", "syllabus", [{ name: "syllabus.pdf", text: "Syllabus of CS-UH 2219E" }])).toBe(200);
   await work(s);
   const courseId = (await ann.json("/api/courses/mine")).course.id as string;

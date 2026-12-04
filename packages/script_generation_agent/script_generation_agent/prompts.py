@@ -409,7 +409,8 @@ def dialogue_system_prompt(
         _DIALOGUE_INTRO + _STRUCTURE_GOAL + _DIALOGUE_HARD
         + "The viewer's level\n" + LEVEL_BRIEF[level].format(prereq_line=prereq_line) + "\n"
         + _DIALOGUE_FRAME.format(phases="How the phases use the frame. " + seq.brief(**names), **names)
-        + _DIALOGUE_SLANG.format(lexicon=lexicon, **names)
+        + (_DIALOGUE_SLANG.format(lexicon=lexicon, **names) if seq.tone != "academic"
+           else voice_section("academic", lexicon, **names))
         + _DIALOGUE_LEVEL_RULES
         + _DIALOGUE_BEATS_AND_VISUALS.format(**names)
     )
@@ -426,17 +427,22 @@ late, or is itself wrong, or if the wrong idea is presented as true anywhere.
   - pedagogical_coherence: every correction explains WHY (a bare "no, that's wrong" is an issue); {peer}'s \
 questions are deep (why / how / what if / compare), not filler; the predict line comes right before its answer; \
 {peer} restates the idea at the end.{refute}
-  - learner_appropriateness: slang only from the casual phrases, never in place of a course term, never in a \
-definition, formula or the recap, and never mocking the wrong answer; the lines stay easy to follow for a viewer \
-whose first language is not English.
+  - learner_appropriateness: {voice}; the lines stay easy to follow for a viewer whose first language is not \
+English.
 """
+
+_CASUAL_VOICE_NOTE = ("slang only from the casual phrases, never in place of a course term, never in a definition, "
+                      "formula or the recap, and never mocking the wrong answer")
+_ACADEMIC_VOICE_NOTE = ("the viewer chose an academic tone: any slang, casual phrase or joke is an issue, and plain, "
+                        "professional wording is right")
 
 
 def dialogue_critique_system_prompt(level: int, *, explainer: str, peer: str, seq: Sequence | None = None) -> str:
     seq = seq or as_sequence(level)
     refute = " Score <=5 if the misconception is never corrected with a reason." if seq.refute else ""
+    voice = _ACADEMIC_VOICE_NOTE if seq.tone == "academic" else _CASUAL_VOICE_NOTE
     return critique_system_prompt(level, seq) + DIALOGUE_CRITIQUE_NOTE.format(explainer=explainer, peer=peer,
-                                                                                refute=refute)
+                                                                                refute=refute, voice=voice)
 
 
 # --------------------------------------------------------------------------
@@ -519,6 +525,42 @@ adds up ("the math is mathing", "that tracks", "it clicked", "hits different") g
 right and matches its picture, never on a wrong idea or a guess the next line corrects.
 
 """
+
+# The academic tone (plan/dialogue-tone-plan.md): in place of _STORYBOARD_SLANG / _DIALOGUE_SLANG. Everything about
+# the tutoring frame stays; only how the lines are said changes.
+_ACADEMIC_VOICE = """\
+Academic voice
+The viewer chose an academic, straightforward dialogue. Both characters talk like a lecturer and a serious student \
+in office hours: clear, precise and friendly, in plain spoken English ("you" and "I", contractions are fine), short \
+lines. No slang and no casual phrases: none of these, or anything like them: {banned}. No jokes, no exaggerated \
+reactions, no exclamations for effect. A reaction is plain ("I see.", "That makes sense.", "Why does that hold?"). \
+Everything else is the same: {peer} is still curious and a bit sceptical, asks real questions, and states the planned \
+wrong idea with confidence; {explainer}'s corrections are kind and give the reason. No beat carries a casual phrase.
+
+"""
+
+
+def voice_section(tone: str, lexicon: str, *, explainer: str = "the explainer", peer: str = "the peer") -> str:
+    """How the characters talk, for a writer's prompt: the casual phrases (casual), or the academic voice."""
+    if tone != "academic":
+        return _STORYBOARD_SLANG.format(lexicon=lexicon)
+    from script_generation_agent.slang import phrases
+
+    banned = ", ".join(f'"{p["phrase"]}"' for p in phrases())
+    return _ACADEMIC_VOICE.format(banned=banned, explainer=explainer, peer=peer)
+
+
+_CASUAL_RUBRIC = ("The casual phrases come from an approved list and the format requires 2-6 of them: one \
+is an issue only if it replaces a course term, sits in a definition, formula, objective or restatement line, or \
+makes the line hard to follow.")
+_ACADEMIC_RUBRIC = ("The viewer chose an academic tone: any slang, casual phrase or joke is an issue, and plain, \
+professional wording is right (it is not a fault for having no casual phrases).")
+
+
+def shared_rubric(tone: str = "casual") -> str:
+    """SHARED_RUBRIC as the tone wants it: casual is SHARED_RUBRIC itself."""
+    return SHARED_RUBRIC if tone != "academic" else SHARED_RUBRIC.replace(_CASUAL_RUBRIC, _ACADEMIC_RUBRIC)
+
 
 _STORYBOARD_DRAWING = """\
 Drawing
@@ -647,17 +689,18 @@ def storyboard_system_prompt(level: int, prereq_titles: list[str] | None, *, exp
     prereq_line = (f"This idea builds on {prereqs}: the plan has a line where {explainer} recaps it in one plain "
                    "sentence." if prereqs else "This idea builds on nothing earlier in the course: no recap.")
     names = {"explainer": explainer, "peer": peer}
+    tone = seq.tone if seq is not None else "casual"
     return (
         _DIALOGUE_INTRO
         + _STORYBOARD_TASK.format(min_words=DIALOGUE_MIN_WORDS, max_words=DIALOGUE_MAX_WORDS, **names)
         + "The viewer's level\n"
         + level_brief(seq or as_sequence(level, bool(prereq_titles)), prereq_line, **names) + "\n"
         + _DIALOGUE_LEVEL_RULES.replace("Give the video a `colour_key`", "As above, give the video a `colour_key`")
-        + _STORYBOARD_SLANG.format(lexicon=lexicon)
+        + voice_section(tone, lexicon, **names)
         + _STORYBOARD_DRAWING.replace("{picture}", picture_brief(family, templates or [])
                                       + (module_rules(module) if module is not None else ""))
                              .replace("{cards}", template_cards(templates, auto_layout=True))
-        + SHARED_RUBRIC + "\n"
+        + shared_rubric(tone) + "\n"
         + STORYBOARD_EXAMPLE_NOTE
         + ("Its templates may not be yours: draw only with the templates listed above.\n" if templates else "")
         + example
@@ -679,6 +722,6 @@ def storyboard_critique_system_prompt(level: int, *, explainer: str, peer: str, 
     base = CRITIQUE_SYSTEM_PROMPT
     head = base[: base.index("  - pedagogical_coherence:")]
     tail = base[base.index("List every concrete issue"):]
-    return (head + SHARED_RUBRIC + "\n" + tail
+    return (head + shared_rubric(seq.tone if seq is not None else "casual") + "\n" + tail
             + critique_system_prompt(level, seq)[len(CRITIQUE_SYSTEM_PROMPT):]
             + STORYBOARD_CRITIQUE_NOTE.format(explainer=explainer, peer=peer))

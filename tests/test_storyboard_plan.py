@@ -254,7 +254,7 @@ def test_lines_within_the_target_are_written_once_and_say_so(monkeypatch):
         "storyboard_lines": storyboard._LineFixes(fixes=[]),
     })
     assert len(_writes(seen)) == 1
-    assert script.sequence == {"name": script.sequence["name"], "reason": script.sequence["reason"], "emphasis": "balanced",
+    assert script.sequence == {"name": script.sequence["name"], "reason": script.sequence["reason"], "emphasis": "balanced", "tone": "casual",
                                "words": script.word_count, "length": "target"}
 
 
@@ -272,3 +272,101 @@ def test_the_emphasis_reaches_the_planner_and_the_writer_and_names_the_sequence(
     systems = {s: system for s, _, system in seen}
     assert "MORE FORMAL DETAIL" in systems["storyboard_plan_l2"] and "MORE FORMAL DETAIL" in systems["storyboard_write_l2"]
     assert script.sequence["emphasis"] == "formal" and script.sequence["name"].endswith("+formal")
+
+
+# --------------------------------------------------------------------------
+# The dialogue tone (plan/dialogue-tone-plan.md)
+# --------------------------------------------------------------------------
+
+
+def test_the_academic_tone_plans_the_same_pictures_and_writes_plain_lines(monkeypatch):
+    from script_generation_agent.slang import find_slang
+
+    monkeypatch.setenv("SYLLABYTE_PICTURES", "templates")
+    monkeypatch.setenv("SYLLABYTE_BEATS", "planned")
+    plan = storyboard.skeleton(2)
+    answers = lambda: {"storyboard_plan": plan_board(plan), "storyboard_write": [lines_board(plan), lines_board(plan)],  # noqa: E731
+                       "storyboard_lines": storyboard._LineFixes(fixes=[])}
+    casual, seen_casual, _ = _run(monkeypatch, answers())
+    academic, seen, _ = _run(monkeypatch, answers(), tone="academic")
+    by = lambda s: {stage: (prompt, system) for stage, prompt, system in s}  # noqa: E731
+    # the pictures are planned exactly alike: same prompt, same system
+    assert by(seen)["storyboard_plan_l2"] == by(seen_casual)["storyboard_plan_l2"]
+    prompt, system = by(seen)["storyboard_write_l2"]
+    assert "Academic voice" in system and "Casual phrases" not in system and "requires 2-6 of them" not in system
+    assert "casual phrase:" not in prompt and "casual phrase:" not in system  # nor in the example it is shown
+    assert find_slang(system.split("No slang and no casual phrases")[0]) == []
+    lines = [b.narration for seg in academic.segments for b in seg.beats]
+    assert [p for line in lines for p in find_slang(line)] == []
+    assert [p for seg in casual.segments for b in seg.beats for p in find_slang(b.narration)]  # the casual one keeps them
+    assert academic.sequence["tone"] == "academic" and academic.sequence["name"] == casual.sequence["name"]
+
+
+def test_the_tone_leaves_the_sequence_and_refuses_an_unknown_one():
+    import pytest
+
+    from script_generation_agent.sequence import choose, with_tone
+
+    casual, academic = choose(2), choose(2, tone="academic")
+    assert with_tone(casual, "casual") is casual
+    assert academic.parts == casual.parts and academic.name == casual.name and academic.refute == casual.refute
+    assert "ACADEMIC" in academic.language and "academic" in academic.critique
+    assert choose(3, emphasis="formal", tone="academic").emphasis == "formal"
+    with pytest.raises(ValueError, match="tone"):
+        choose(2, tone="pirate")
+
+
+def _script_for(plan):
+    return storyboard_plan.plan_to_script(plan_board(plan), plan, KU)
+
+
+def test_academic_lines_take_no_casual_phrase():
+    from script_generation_agent.script_writer import validate_dialogue
+
+    from script_generation_agent.slang import find_slang
+
+    plan = storyboard.no_phrases(storyboard.with_phrases(storyboard.skeleton(2), "ku-x"))
+    assert not any(b.slang or b.phrase for seg in plan for b in seg.beats)
+    script = storyboard_plan._with_lines(_script_for(plan), lines_board(plan), plan)
+    had = [p for seg in script.segments for b in seg.beats for p in find_slang(b.narration)]
+    assert had, "the example lines carry casual phrases to take out"
+    # the casual check wants them; the academic one names each
+    assert any("academic tone" in p for p in validate_dialogue(script, None, "academic"))
+    log = storyboard.fix_slang(script, plan, ("Peter", "Stewie"), tone="academic")
+    assert log and all("academic" in line for line in log)
+    left = [b for seg in script.segments for b in seg.beats if find_slang(b.narration)]
+    assert len(left) < len(had)
+    # what code could not take out is sent back to the writer
+    assert len([p for p in validate_dialogue(script, None, "academic") if "academic tone" in p]) == len(left)
+    # and the casual check is not applied: no minimum of casual phrases
+    assert not [p for p in validate_dialogue(script, None, "academic") if "slang phrase" in p]
+
+
+def test_the_academic_remover_takes_a_phrase_out_without_breaking_the_line():
+    from script_generation_agent.slang import _pattern
+
+    cases = {
+        ("Just one, no cap: we jump straight to seven.", "no cap"): "Just one: we jump straight to seven.",
+        ("Wait, for real? Why does it start at five and not zero?", "for real"): "Why does it start at five and not zero?",
+        ("Lowkey confused: why is it seven?", "lowkey"): "Confused: why is it seven?",
+        ("Eight comparisons. That tracks.", "that tracks"): "Eight comparisons.",
+        ("Okay, it clicked.", "it clicked"): None,  # nothing would stand: the writer rewrites it
+    }
+    for (line, phrase), want in cases.items():
+        assert storyboard._strip_plain(line, _pattern(phrase)) == want
+
+
+def test_the_academic_critic_and_example_lose_the_casual_phrases():
+    from script_generation_agent.prompts import shared_rubric, storyboard_critique_system_prompt, voice_section
+    from script_generation_agent.sequence import choose
+    from script_generation_agent.slang import find_slang
+
+    critic = storyboard_critique_system_prompt(2, explainer="Peter", peer="Stewie", seq=choose(2, tone="academic"))
+    assert "academic tone" in critic and "requires 2-6" not in critic
+    assert "requires 2-6" in storyboard_critique_system_prompt(2, explainer="Peter", peer="Stewie", seq=choose(2))
+    assert shared_rubric("casual") != shared_rubric("academic")
+    assert '"no cap"' in voice_section("academic", "", peer="Stewie")  # the phrases to avoid are named
+    example = storyboard_plan.write_example(2, None, explainer="Peter", peer="Stewie")
+    plain = storyboard.plain_example(example, "academic")
+    assert storyboard.plain_example(example, "casual") == example
+    assert find_slang(example) and not find_slang(plain) and "casual phrase:" not in plain
