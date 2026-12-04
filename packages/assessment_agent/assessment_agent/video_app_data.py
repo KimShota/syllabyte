@@ -27,7 +27,7 @@ from syllabyte_common.learner import (
     TranscriptRow,
 )
 from syllabyte_common.llm import image_block, structured, text_block
-from syllabyte_common.models import KnowledgeUnit, RunManifest, Slide, SlideRef
+from syllabyte_common.models import KnowledgeUnit, RunManifest, Slide, SlideRef, scope_lines
 
 PACE_WPM = {1: 140, 2: 155, 3: 165}  # plan §7.4
 
@@ -68,7 +68,7 @@ def video_prompt(ku: KnowledgeUnit, script: dict, slide_text: str, claim_segment
 
 Knowledge unit: {ku.title}
 Summary: {ku.summary}
-
+{scope_lines(ku, "questions")}
 Narration by segment:
 {seg_lines}
 

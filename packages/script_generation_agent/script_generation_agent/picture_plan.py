@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from animation_agent.visuals.families import DRAWN_BY, FAMILIES, is_gap, main_template, templates_for
 from animation_agent.visuals.specs import TEMPLATES_VERSION
 from syllabyte_common.llm import DEFAULT_MODEL, structured, text_block
-from syllabyte_common.models import KnowledgeUnit, RunManifest
+from syllabyte_common.models import KnowledgeUnit, RunManifest, has_scope
 
 Family = Literal[tuple(FAMILIES) + ("none",)]  # type: ignore[valid-type]
 
@@ -86,8 +86,20 @@ Families:
 """ + "\n".join(f"- {name}: {what}" for name, what in FAMILIES.items())
 
 
+def _scope(ku: KnowledgeUnit) -> str:
+    """The unit's objective and what it leaves to other units, for the picture and example planners: a picture of
+    the excluded proof would teach another video's step. "" for a unit without them (its cache keys stay as they
+    were)."""
+    if not has_scope(ku):
+        return ""
+    out = f"\nobjective: {ku.objective.strip()}" if ku.objective.strip() else ""
+    if ku.excludes:
+        out += "\nleave out (other videos show these): " + "; ".join(e.what for e in ku.excludes)
+    return out
+
+
 def _key(ku: KnowledgeUnit) -> str:
-    raw = json.dumps([ku.title, ku.summary, ku.visual_idea, FAMILIES_VERSION])
+    raw = json.dumps([ku.title, ku.summary, ku.visual_idea, FAMILIES_VERSION] + ([_scope(ku)] if has_scope(ku) else []))
     return f"{ku.id}:{hashlib.sha256(raw.encode()).hexdigest()[:12]}"
 
 
@@ -104,7 +116,7 @@ def plan_picture(ku: KnowledgeUnit, *, model: str = DEFAULT_MODEL, manifest: Run
     key = _key(ku)
     if use_cache and (hit := _load().get(key)):
         return PicturePlan.model_validate(hit)
-    listing = (f"title: {ku.title}\nsummary: {ku.summary[:500]}\nplanned visual: {ku.visual_idea}")
+    listing = (f"title: {ku.title}\nsummary: {ku.summary[:500]}\nplanned visual: {ku.visual_idea}{_scope(ku)}")
     plan = structured(schema=PicturePlan, content=[text_block(listing)], system=SYSTEM, stage="picture_plan",
                       ku_id=ku.id, model=model, max_tokens=2000, manifest=manifest)
     plan.also = [f for f in plan.also if f != plan.family][:2]
@@ -165,7 +177,8 @@ new head), delete (`index`), find (`value`, a few nodes in, or missing), reverse
 
 
 def _example_key(ku: KnowledgeUnit, slides: str) -> str:
-    raw = json.dumps([ku.title, ku.summary, ku.visual_idea, slides[:4000], EXAMPLE_SYSTEM, "images"])
+    raw = json.dumps([ku.title, ku.summary, ku.visual_idea, slides[:4000], EXAMPLE_SYSTEM, "images"]
+                     + ([_scope(ku)] if has_scope(ku) else []))
     return f"example:{ku.id}:{hashlib.sha256(raw.encode()).hexdigest()[:12]}"
 
 
@@ -184,7 +197,7 @@ def plan_example(ku: KnowledgeUnit, plan: PicturePlan, slides: str, *, model: st
     if use_cache and (hit := _load().get(key)):
         example = Example.model_validate(hit)
     if example is None:
-        listing = (f"title: {ku.title}\nsummary: {ku.summary[:500]}\nplanned visual: {ku.visual_idea}\n\n"
+        listing = (f"title: {ku.title}\nsummary: {ku.summary[:500]}\nplanned visual: {ku.visual_idea}{_scope(ku)}\n\n"
                    f"slides:\n{slides[:4000]}")
         try:
             example = structured(schema=Example, content=[text_block(listing), *(images or [])],

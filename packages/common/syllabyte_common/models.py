@@ -67,6 +67,13 @@ class SlideRef(BaseModel):
     slide_number: int
 
 
+class Exclusion(BaseModel):
+    """Something a unit leaves out because another unit teaches it."""
+
+    what: str  # e.g. "the MGF proof"
+    unit: str  # the id of the unit that teaches it
+
+
 class KnowledgeUnit(BaseModel):
     id: str  # short slug, e.g. "ku-gradient-descent"
     title: str
@@ -89,6 +96,19 @@ class KnowledgeUnit(BaseModel):
     misconception: str | None = None
     # another method or idea it is naturally compared with (e.g. "linear search"); "" when none
     alternative: str | None = None
+    # The unit as a learning objective (plan/lecture-objectives-plan.md L1). Empty on KUs made before the lecture plan
+    # step; then every brief is what it was.
+    # one sentence, "After this video you can ...", one main verb (state, explain why, prove, compute, choose, trace)
+    objective: str = ""
+    # concept: what it is and why it holds; application: use it on a problem; reasoning: a proof, comparing methods,
+    # finding the error. None: not known.
+    unit_type: Literal["concept", "application", "reasoning"] | None = None
+    # the ideas, results and examples this unit's video teaches (short phrases)
+    covers: list[str] = Field(default_factory=list)
+    # ids of units it may recall in one line, not teach (prerequisites, or a folded lemma's statement)
+    supporting: list[str] = Field(default_factory=list)
+    # what it leaves out because another unit teaches it
+    excludes: list[Exclusion] = Field(default_factory=list)
 
 
 def with_correction(ku: KnowledgeUnit, material: str) -> str:
@@ -98,6 +118,98 @@ def with_correction(ku: KnowledgeUnit, material: str) -> str:
         return material
     return (f"{material}\n\n[correction]\nThe slides have a slip on this idea. Follow this instead of what they say or "
             f"draw, and never teach, test or mention the slip itself: {ku.correction.strip()}")
+
+
+def unit_name(ku_id: str) -> str:
+    """A unit's id read as words, for a brief that has only the id ("ku-zero-variance" -> "zero variance")."""
+    return ku_id.removeprefix("ku-").replace("-", " ").strip() or ku_id
+
+
+def has_scope(ku: KnowledgeUnit) -> bool:
+    """Whether the unit was planned as a learning objective (plan/lecture-objectives-plan.md); a unit made before has
+    none of these fields, and every brief is then what it was."""
+    return bool(ku.objective.strip() or ku.covers or ku.supporting or ku.excludes)
+
+
+# What "reached" means for a video, by unit type (plan/lecture-objectives-plan.md step 5: on Probability Ch9, 10 of 11
+# videos stopped short: a proof step asserted, an example's number never computed, a definition shown only by one
+# case, the answer to the viewer's pause given as a formula).
+_REACH = {
+    "reasoning": [
+        "state the result with its conditions (hypotheses) once, in the course's notation;",
+        "show every step of the argument the slides give, each on its own snapshot with its reason: a step the "
+        "objective needs is never only asserted (\"the variance of the mean is sigma squared over n\" needs its "
+        "why: independence, and the 1/n squared);",
+        "end the argument on its conclusion, said in words (\"so the sample mean converges to mu in probability\").",
+    ],
+    "application": [
+        "state the method or formula in general once (\"P of X equals k is e to the minus lambda, lambda to the k, "
+        "over k factorial\"), then use it;",
+        "carry the worked example to its final answer: the number is computed and said aloud, and the condition the "
+        "method needs is checked;",
+    ],
+    "concept": [
+        "state the definition or result precisely once, in general and with its conditions (\"for every epsilon "
+        "greater than zero\"), not only through one example;",
+    ],
+}
+_REACH_ALL = [
+    "the line that answers the viewer's pause gives the result itself (the number, or the conclusion), not only how "
+    "to get it;",
+    "the end restates the objective's result, so the viewer leaves with it.",
+]
+
+
+def scope_lines(ku: KnowledgeUnit, use: Literal["video", "questions", "critic"]) -> str:
+    """The unit's objective, what it covers, recalls and leaves to other units, worded for the brief that reads it
+    (plan/lecture-objectives-plan.md L5). "" for a unit without them."""
+    if not has_scope(ku):
+        return ""
+    objective = ku.objective.strip()
+    covers = "; ".join(c.strip() for c in ku.covers if c.strip())
+    supporting = "; ".join(unit_name(s) for s in ku.supporting)
+    excludes = "; ".join(e.what.strip() for e in ku.excludes if e.what.strip())
+    if use == "video":
+        out = []
+        if objective:
+            out.append(f"  objective (this video's one goal: the initiate segment states it, worded for this viewer's "
+                       f"level, and the video reaches it by the end): {objective}")
+        if covers:
+            out.append(f"  covers (what this video teaches; where it lists several examples, ONE worked example is "
+                       f"enough, the rest at most named): {covers}")
+        if supporting:
+            out.append(f"  supporting (recall each in one line at most: name it and use its result; never re-derive "
+                       f"or re-explain it, and never ask the viewer about it): {supporting}")
+        if excludes:
+            out.append(f"  excludes (other videos of this lecture teach these: leave them out, with at most one line "
+                       f"pointing to them, e.g. \"that proof is its own video\"): {excludes}")
+        out.append("  reaching the objective (these come before \"key steps only\"; a viewer must be able to do the "
+                   "objective from what the video shows):")
+        out += [f"    - {rule}" for rule in _REACH.get(ku.unit_type or "", [])] + [f"    - {rule}" for rule in _REACH_ALL]
+        return "\n".join(out) + "\n"
+    if use == "questions":
+        out = []
+        if objective:
+            out.append(f"Objective of this unit's video: {objective}")
+        if covers:
+            out.append(f"It covers: {covers}")
+        if excludes:
+            out.append(f"Other units teach and test these, so no question here may need them: {excludes}")
+        out.append("Every question tests this unit's objective and what it covers, not a neighbouring unit's.")
+        return "\n".join(out) + "\n"
+    out = ["Scope. This video is one of a lecture's videos and has one objective."]
+    if objective:
+        out.append(f"Its objective: {objective}")
+    if covers:
+        out.append(f"It should teach: {covers} (one worked example is enough: an example listed but not worked is "
+                   f"not a fault)")
+    if supporting:
+        out.append(f"It may recall in one line, not teach: {supporting}")
+    if excludes:
+        out.append(f"It must leave out (other videos teach them): {excludes}")
+    out.append('Add an issue starting "scope:" for each of these: a step it must leave out; an idea it may only recall, '
+               "taught at length; the objective not reached by the end.")
+    return "\n".join(out) + "\n"
 
 
 class KUList(BaseModel):

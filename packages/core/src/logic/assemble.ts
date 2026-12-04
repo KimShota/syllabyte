@@ -57,6 +57,8 @@ export interface DeckResult {
   kus: DeckKu[];
   /** context "assessment"; topic_id is set here from the deck's lecture */
   items: Item[];
+  /** the lecture plan's record (merges, slides left out, syllabus outcomes, flags for the instructor); kept, not shown */
+  lecture_plan?: Record<string, unknown>;
 }
 
 export interface CourseInput {

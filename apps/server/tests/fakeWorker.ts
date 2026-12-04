@@ -65,6 +65,7 @@ function deckResultOf(firstLine: string, payload: Record<string, any>): DeckResu
       { id: b, title: b, short_title: b, summary: "", bloom_level: "apply", prerequisites: [a], source_refs: [], tier_difficulty },
     ],
     items: [],
+    lecture_plan: { applied: true, merges: [], flags: [`plan of ${slug}`] },
   };
 }
 

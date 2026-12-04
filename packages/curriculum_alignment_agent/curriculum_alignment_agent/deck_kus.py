@@ -15,7 +15,9 @@ from pydantic import BaseModel, Field
 from syllabyte_common.llm import DEFAULT_MODEL, pdf_block, structured, text_block
 from syllabyte_common.models import KnowledgeUnit, RunManifest, SlideDeck
 
-from curriculum_alignment_agent.ku_extractor import SYSTEM_PROMPT, _deck_as_text
+from curriculum_alignment_agent.ku_extractor import (
+    LEGACY_SYSTEM_PROMPT, SYSTEM_PROMPT, _deck_as_text, lecture_plan_on,
+)
 
 
 class UploadKU(KnowledgeUnit):
@@ -41,8 +43,8 @@ class EarlierKu(BaseModel):
 _SAME_DECK_RULE = """  - Lists prerequisites as OTHER Knowledge Unit ids from this same deck, \
 if any (use ids you invent consistently, e.g. "ku-big-o-definition")."""
 assert _SAME_DECK_RULE in SYSTEM_PROMPT, "ku_extractor.SYSTEM_PROMPT changed; update the prerequisite rule here"
-UPLOAD_SYSTEM = SYSTEM_PROMPT.replace(
-    _SAME_DECK_RULE,
+assert _SAME_DECK_RULE in LEGACY_SYSTEM_PROMPT, "ku_extractor.LEGACY_SYSTEM_PROMPT changed; update the rule here"
+_UPLOAD_RULE = (
     """  - Lists prerequisites: ids of OTHER Knowledge Units it directly builds on, either from this deck (ids you \
 invent consistently, e.g. "ku-big-o-definition") or from the earlier lectures' units listed in the request (use \
 their ids exactly). Only direct prerequisites a student must know first, not everything related.
@@ -56,8 +58,10 @@ and edge cases; ask whether a known theorem contradicts it). Where one is false,
 summary with the standard correct statement, in the slides' own notation and at their level, without mentioning \
 the slip, and put in `correction` what the slides say and what holds instead, in one to three sentences. Leave \
 `correction` empty when the slides are right: a loose or informal statement is not a slip, and a choice of \
-convention is not one either.""",
+convention is not one either."""
 )
+UPLOAD_SYSTEM = SYSTEM_PROMPT.replace(_SAME_DECK_RULE, _UPLOAD_RULE)
+LEGACY_UPLOAD_SYSTEM = LEGACY_SYSTEM_PROMPT.replace(_SAME_DECK_RULE, _UPLOAD_RULE)
 
 
 def _earlier_text(earlier: list[EarlierKu]) -> str:
@@ -77,8 +81,12 @@ def extract_deck_kus(
     taken_ids: set[str],
     model: str = DEFAULT_MODEL,
     manifest: RunManifest | None = None,
+    plan_record: dict | None = None,
 ) -> list[UploadKU]:
-    """The deck's KUs, with ids unique in the course and prerequisites only to this deck or earlier lectures."""
+    """The deck's KUs, with ids unique in the course and prerequisites only to this deck or earlier lectures. The
+    candidates are checked for slips, then planned as a lecture (lecture_plan.py); `plan_record`, when given, gets
+    the plan's record (merges, slides left out, syllabus outcomes, flags)."""
+    from curriculum_alignment_agent.lecture_plan import new_unit_ids, plan_lecture  # it imports this module
     context = (
         f"Course: {course_name}\n\n=== SYLLABUS ===\n{syllabus_text}\n\n"
         f"=== KNOWLEDGE UNITS OF EARLIER LECTURES ===\n{_earlier_text(earlier)}\n\n"
@@ -89,12 +97,46 @@ def extract_deck_kus(
         content = [pdf_block(deck.source_path), text_block(context)]
     else:
         content = [text_block(context + "\n\n" + _deck_as_text(deck))]
+    planned = lecture_plan_on()  # SYLLABYTE_LECTURE_PLAN=off: the extraction as it was, no lecture plan
+    upload_system = UPLOAD_SYSTEM if planned else LEGACY_UPLOAD_SYSTEM
     out = structured(
-        schema=UploadKUList, content=content, system=UPLOAD_SYSTEM, stage="extract_kus", model=model,
+        schema=UploadKUList, content=content, system=upload_system, stage="extract_kus", model=model,
         max_tokens=32000, manifest=manifest,
     )
+    if why := degenerate(out.knowledge_units, deck):
+        # once in ten QuickSort runs the call returned one unit with no slides (runs/lecture-plan, 2026-12-03)
+        print(f"[extract_kus] {deck.name}: {why}; asking once more", file=sys.stderr, flush=True)
+        again = structured(
+            schema=UploadKUList, content=content, system=upload_system, stage="extract_kus_retry", model=model,
+            max_tokens=32000, manifest=manifest,
+        )
+        if not degenerate(again.knowledge_units, deck) or len(again.knowledge_units) > len(out.knowledge_units):
+            out = again
     kus = check_kus(out.knowledge_units, deck, manifest=manifest)
+    if planned:
+        kus, record = plan_lecture(
+            kus, deck, course_name=course_name, syllabus_text=syllabus_text, lecture_n=lecture_n,
+            lecture_title=lecture_title, earlier=earlier, model=model, manifest=manifest,
+        )
+    else:
+        record = {"applied": False, "off": True, "flags": []}
+    # a unit the plan added for an essential no candidate taught has not been checked for the slides' slips
+    if new := set(new_unit_ids(record)):
+        checked = {k.id: k for k in check_kus([k for k in kus if k.id in new], deck, manifest=manifest)}
+        kus = [checked.get(k.id, k) for k in kus]
+    if plan_record is not None:
+        plan_record.update(record)
     return clean_deck_kus(kus, deck, {k.id for k in earlier}, taken_ids)
+
+
+def degenerate(kus: list[UploadKU], deck: SlideDeck) -> str:
+    """Why an extraction answer is not usable as it stands ("" when it is): a unit citing no slide breaks the grounding
+    contract, and fewer than one unit per 15 slides means the answer stopped early."""
+    if any(not k.source_refs for k in kus):
+        return "a unit cites no slide"
+    if len(kus) * 15 < len(deck.slides):
+        return f"{len(kus)} units for {len(deck.slides)} slides"
+    return ""
 
 
 class KuCheck(BaseModel):
@@ -212,9 +254,9 @@ def write_teasers(kus: list[EarlierKu | UploadKU], *, model: str = DEFAULT_MODEL
 
 
 def clean_deck_kus(kus: list[UploadKU], deck: SlideDeck, earlier_ids: set[str], taken_ids: set[str]) -> list[UploadKU]:
-    """Makes the model's output safe to store: ids unique in the course (a clash gets a suffix), prerequisites only to
-    this deck's KUs or earlier lectures' (an id of this deck wins over an earlier one with the same name), no
-    cycles, and slide references to this deck's pages only."""
+    """Makes the model's output safe to store: ids unique in the course (a clash gets a suffix), prerequisites,
+    supporting and excluded units only to this deck's KUs or earlier lectures' (an id of this deck wins over an earlier
+    one with the same name), no cycles, and slide references to this deck's pages only."""
     used = set(taken_ids)
     new_ids: list[str] = []
     first: dict[str, str] = {}  # the model's id -> the stored id of the first KU that had it
@@ -227,16 +269,23 @@ def clean_deck_kus(kus: list[UploadKU], deck: SlideDeck, earlier_ids: set[str], 
         first.setdefault(k.id, new)
     pages = {s.slide_number for s in deck.slides}
 
+    def links(ids: list[str], kid: str) -> list[str]:
+        kept: list[str] = []
+        for p in ids:
+            target = first.get(p) or (p if p in earlier_ids else None)
+            if target and target != kid and target not in kept:
+                kept.append(target)
+        return kept
+
     out: list[UploadKU] = []
     for k, kid in zip(kus, new_ids):
-        prereqs: list[str] = []
-        for p in k.prerequisites:
-            target = first.get(p) or (p if p in earlier_ids else None)
-            if target and target != kid and target not in prereqs:
-                prereqs.append(target)
         refs = [r.model_copy(update={"deck_name": deck.name}) for r in k.source_refs if r.slide_number in pages]
         short = k.short_title.strip() or k.title[:30]
-        out.append(k.model_copy(update={"id": kid, "prerequisites": prereqs, "source_refs": refs, "short_title": short}))
+        excludes = [e.model_copy(update={"unit": t[0]}) for e in k.excludes if (t := links([e.unit], kid))]
+        out.append(k.model_copy(update={
+            "id": kid, "prerequisites": links(k.prerequisites, kid), "supporting": links(k.supporting, kid),
+            "excludes": excludes, "source_refs": refs, "short_title": short,
+        }))
     return _drop_cycles(out)
 
 

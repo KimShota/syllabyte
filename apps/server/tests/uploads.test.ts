@@ -135,6 +135,18 @@ describe("slides, all at once or one at a time (V1, V2)", () => {
     expect((await ann.json(`/api/courses/${courseId}/uploads`)).uploads).toEqual([]);
   });
 
+  it("keeps the lecture plan's record with the deck's result", async () => {
+    const s = makeServer();
+    const { ann, courseId } = await courseWithAnn(s);
+    await uploadAndOrganize(s, ann, courseId, [DECKS[0]]);
+    await work(s);
+    const rows = s.db.prepare("SELECT result_json FROM decks WHERE course_id = ? AND status = 'ready'").all(courseId) as { result_json: string }[];
+    expect(rows).toHaveLength(1);
+    const plan = JSON.parse(rows[0].result_json).lecture_plan;
+    expect(plan.applied).toBe(true);
+    expect(plan.flags[0]).toMatch(/^plan of /);
+  });
+
   it("resumes placement suggestions left waiting by an older server without a phone request", async () => {
     const s = makeServer();
     const { ann, courseId } = await courseWithAnn(s);
