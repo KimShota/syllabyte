@@ -46,6 +46,12 @@
     "scheme": "syllabyte",
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "25a24658-cc72-4620-bc3e-e1f2f94c0d0d"
+      }
+    },
+    "owner": "shotacademic"
   }
 }
