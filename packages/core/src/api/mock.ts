@@ -336,12 +336,15 @@ const sittingLecture = (id: string): number | null => (id === "week0" ? null : N
 const baselineLectures = (): number[] => S().sittings.week0?.lectures ?? week0Lectures(fixtures().course, fixtures().items);
 const planOf = (id: string): AssessmentPlan =>
   id === "week0" ? week0Plan(fixtures().course, fixtures().items, baselineLectures()) : prelecturePlan(fixtures().course, sittingLecture(id)!);
+/** Whether students may pick how videos explain things (CourseConfig.explanation_emphasis; on unless set to false). */
+const emphasisOn = () => cfg().explanation_emphasis !== false;
 /** A sitting's emphasis fields for its view (plan/explanation-emphasis-plan.md D2-D3). */
 function emphasisOf(id: string) {
   const st = S().sittings[id];
   return {
     emphasis: st?.emphasis ?? null,
-    emphasis_open: !st || (!st.answered_ids.length && !st.finished_at && !st.skipped),
+    // switched off: no picker; a choice already made stays on the sitting and is still what its videos follow
+    emphasis_open: emphasisOn() && (!st || (!st.answered_ids.length && !st.finished_at && !st.skipped)),
     last_emphasis: lastEmphasis(S().sittings),
   };
 }
@@ -551,6 +554,7 @@ export const mockApi: Api = {
 
   async setSittingEmphasis(id, emphasis) {
     if (!EMPHASES.includes(emphasis)) throw new Error(`unknown emphasis "${emphasis}"`);
+    if (!emphasisOn()) throw new Error("choosing how videos explain things is switched off");
     const st = S().sittings[id];
     if (st && (st.answered_ids.length || st.finished_at || st.skipped)) throw new Error(`sitting ${id} has started: its emphasis is fixed`);
     const last = lastEmphasis(S().sittings);

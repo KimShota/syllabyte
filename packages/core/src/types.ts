@@ -131,6 +131,13 @@ export interface CourseConfig {
   questions_on_demand?: boolean;
   /** the study's modules (plan/study-instruments-plan.md I2); null or absent = the lectures split in two */
   study_modules?: StudyModule[] | null;
+  /**
+   * Whether a student picks how a lecture's videos explain things (More intuition / Balanced / More formal) before its
+   * check (plan/explanation-emphasis-plan.md). Absent or true: they do. False: no picker is offered, so a check with
+   * no choice makes balanced videos, which are the videos from before the feature existed; a choice already made is
+   * kept. The server sets it from SYLLABYTE_EXPLANATION_EMPHASIS.
+   */
+  explanation_emphasis?: boolean;
 }
 
 /** A group of lectures; its questionnaire battery opens once the schedule has moved past its last lecture. */

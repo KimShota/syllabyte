@@ -44,7 +44,12 @@ if (reviewEmail || reviewPassword) {
     process.exit(1);
   }
 }
-const courses = new Courses(db);
+// SYLLABYTE_EXPLANATION_EMPHASIS=off (also 0, false, no): students are not asked how a lecture's videos should explain
+// things (plan/explanation-emphasis-plan.md); a lecture with no choice makes balanced videos, choices already made are
+// kept. Read at start: restart the server to change it.
+const emphasisOff = ["off", "0", "false", "no"].includes((process.env.SYLLABYTE_EXPLANATION_EMPHASIS ?? "").trim().toLowerCase());
+if (emphasisOff) console.log("Explanation emphasis is off: no picker before a check.");
+const courses = new Courses(db, Date.now, emphasisOff ? { explanation_emphasis: false } : {});
 // U16's caps; the researcher can raise them
 const cap = (name: string, fallback: number) => (process.env[name] ? Number(process.env[name]) : fallback);
 const caps = {

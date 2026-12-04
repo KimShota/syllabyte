@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { work } from "./fakeWorker";
-import { annNeedingVideos } from "./scenarios";
+import { makeServer } from "./helpers";
+import { annNeedingVideos, student } from "./scenarios";
 
 /** The explanation emphasis for researchers (src/emphasis.ts; plan/explanation-emphasis-plan.md D2). */
 
@@ -54,5 +55,40 @@ describe("the researcher's override", () => {
     expect((await res.post("/api/research/emphasis", { ...base, lecture_n: "1" })).status).toBe(400);
     expect((await res.post("/api/research/emphasis", { ...base, participant_code: "NOPE" })).status).toBe(404);
     expect((await res.post("/api/research/emphasis", { ...base, lecture_n: 99 })).status).toBe(404);
+  });
+});
+
+describe("switched off (SYLLABYTE_EXPLANATION_EMPHASIS=off, as Courses config)", () => {
+  const off = { config: { explanation_emphasis: false } };
+
+  it("opens no picker, refuses a choice over the wire, and asks for balanced videos", async () => {
+    const { s, ann, courseId } = await annNeedingVideos(off);
+    const first = `lecture-${(await ann.json("/api/courses/mine")).course.lectures[0].n}`;
+    const sit = await ann.rpc<any>("getSitting", first);
+    expect([sit.emphasis, sit.emphasis_open]).toEqual([null, false]);
+    const res = await ann.post("/api/rpc/setSittingEmphasis", { args: [first, "formal"] });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: expect.stringMatching(/switched off/) });
+    const asked = s.courses.videoRequests(courseId);
+    expect(asked.length).toBeGreaterThan(0);
+    for (const r of asked) expect(r.emphasis).toBe("balanced");
+  });
+
+  it("keeps a choice made before it was switched off: the lecture's videos follow it", async () => {
+    const on = await annNeedingVideos({}, "formal");
+    // the same database, now served with the picker switched off
+    const again = makeServer({ db: on.s.db, ...off });
+    const ann = await student(again, "ann@nyu.edu");
+    const first = `lecture-${(await ann.json("/api/courses/mine")).course.lectures[0].n}`;
+    const sit = await ann.rpc<any>("getSitting", first);
+    expect([sit.emphasis, sit.emphasis_open]).toEqual(["formal", false]);
+    for (const r of again.courses.videoRequests(on.courseId)) expect(r.emphasis).toBe("formal");
+  });
+
+  it("is on by default: a new check opens the picker", async () => {
+    const { ann } = await annNeedingVideos({}, undefined);
+    const lecture2 = (await ann.json("/api/courses/mine")).course.lectures[1]?.n;
+    expect(lecture2).toBeDefined();
+    expect((await ann.rpc<any>("getSitting", `lecture-${lecture2}`)).emphasis_open).toBe(true);
   });
 });

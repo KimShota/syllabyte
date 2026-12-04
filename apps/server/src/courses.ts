@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { CourseListItem } from "@syllabyte/core/api/types";
 import { assembleCourse, type DeckResult } from "@syllabyte/core/logic/assemble";
 import { kuEmphasis, videoRequests, type VideoRequest } from "@syllabyte/core/logic/videoRequests";
-import type { DemoState, Emphasis, Fixtures, Item, ItemTier, Level, MisconceptionClip, MisconceptionRequest, QuestionNeed, SittingState, Video } from "@syllabyte/core/types";
+import type { CourseConfig, DemoState, Emphasis, Fixtures, Item, ItemTier, Level, MisconceptionClip, MisconceptionRequest, QuestionNeed, SittingState, Video } from "@syllabyte/core/types";
 import type { Db } from "./db";
 import { CLIP_ITEM, videoVariant } from "./uploads";
 
@@ -65,6 +65,8 @@ export class Courses {
   constructor(
     private db: Db,
     private now: () => number = Date.now,
+    /** course settings the server decides, over the uploaded-course defaults (e.g. explanation_emphasis: false) */
+    private config: Partial<CourseConfig> = {},
   ) {}
 
   /** Drop the cached course after a write; the next request assembles it again. */
@@ -320,6 +322,7 @@ export class Courses {
       questions: this.questions(courseId).map((q) => q.item),
       question_failures: this.questionFailures(courseId),
       links,
+      config: this.config,
     });
     this.cache.set(courseId, fx);
     return fx;

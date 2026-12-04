@@ -351,6 +351,40 @@ describe("an uploaded course through the API", () => {
       expect(lastEmphasis(st.sittings)).toBe("intuition");
     });
 
+    describe("switched off (CourseConfig.explanation_emphasis = false)", () => {
+      const off = { ...one, config: { explanation_emphasis: false } };
+
+      it("offers no picker, refuses a new choice, and makes balanced videos", async () => {
+        fxMod.setFixtures(course(off, 1));
+        const saved = writeBanks(off, []);
+        const s = await api.getSitting("lecture-1");
+        expect([s.emphasis, s.emphasis_open, s.last_emphasis]).toEqual([null, false, null]);
+        await expect(api.setSittingEmphasis("lecture-1", "formal")).rejects.toThrow(/switched off/);
+        expect(store.getState().sittings["lecture-1"]?.emphasis ?? null).toBeNull();
+        await answerAll("lecture-1", "right", off, saved);
+        const st = store.getState();
+        expect(videoRequests(course(off, 1).course, st.sittings, st.levels, st.made).map((r) => r.emphasis)).toEqual(["balanced", "balanced"]);
+      });
+
+      it("keeps a choice made while it was on: still shown, still what its videos follow", async () => {
+        fxMod.setFixtures(course(one, 1));
+        await api.setSittingEmphasis("lecture-1", "formal");
+        fxMod.setFixtures(course(off, 1));
+        const s = await api.getSitting("lecture-1");
+        expect([s.emphasis, s.emphasis_open]).toEqual(["formal", false]);
+        await answerAll("lecture-1", "right", off);
+        const st = store.getState();
+        expect(videoRequests(course(off, 1).course, st.sittings, st.levels, st.made).map((r) => r.emphasis)).toEqual(["formal", "formal"]);
+      });
+
+      it("is on when the setting is absent or true", async () => {
+        for (const config of [{}, { explanation_emphasis: true }]) {
+          fxMod.setFixtures(course({ ...one, config }, 1));
+          expect((await api.getSitting("lecture-1")).emphasis_open).toBe(true);
+        }
+      });
+    });
+
     it("counts a check answered without a choice (an older app) as balanced", async () => {
       fxMod.setFixtures(course(one, 1));
       await answerAll("lecture-1", "right", one);
