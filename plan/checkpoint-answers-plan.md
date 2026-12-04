@@ -48,6 +48,9 @@ Two Ch9 videos at Level 2, casual: `runs/lecture-plan/prob-ch9/videos-L2-checkpo
 - Remade weak law (`videos-L2-checkpoint2`, $0.25): "Plot twist: it goes to zero, so the sample mean converges to mu in
   probability." passed again, through "so". The check now counts only words that bring in a reason (because, since,
   ...), not ones that bring in a consequence (so, therefore, thus, hence, which means).
+- Remade again (`videos-L2-checkpoint3`, $0.25): the check sent back the "so" answer, and the rewrite says "Plot
+  twist: it goes to zero, because n sits in the denominator, so the sample mean converges to mu in probability." The
+  reason is there. 116 s (the first weak-law video: 117 s); critic scores within a point of the earlier runs.
 - Every question in both videos was answered by the other character; no line told the viewer to pause.
 - The check finds a reason word, not a good reason: whether the reason is right and enough is the critic's job (its
   rubric now marks an answer with no reason down).
