@@ -83,8 +83,10 @@ def checkpoint_task(ku: KnowledgeUnit, script: dict, segment_idx: int, beat_idx:
             "the peer asks, made self-contained (give the numbers, values or setup from the earlier lines that it "
             "needs, since the student sees only the question); the correct option is the answer the explainer's next "
             "line gives, and the explanation agrees with it; the wrong options are plausible mistakes about this "
-            f"step, never trick wording.{_misconception_option(ku)} Ask nothing the video has not set up by the "
-            "moment it pauses.")
+            "step, never trick wording. Each wrong option gives a DIFFERENT answer (another value, result or "
+            "choice), never the correct answer with a wrong reason or interpretation added: a student who knows the "
+            f"answer must be able to rule both out from the answer alone.{_misconception_option(ku)} Ask nothing the "
+            "video has not set up by the moment it pauses.")
 
 
 def video_prompt(ku: KnowledgeUnit, script: dict, slide_text: str, claim_segments: list[int], last_deliver: int, extra: str = "",
@@ -173,10 +175,12 @@ def generate_video_gen(
         lines = _beat_lines(script, last_deliver)
         checks = (f"The video pauses right after the student character asks: \"{lines[beat_idx]}\" and then answers: "
                   f"\"{' '.join(lines[beat_idx + 1:beat_idx + 3])}\". cp-{ku.id} is the question the viewer answers "
-                  "in that pause: flag it if it asks something else, if its correct option is not that answer, or if "
-                  "its stem lacks a number or setup it needs to be answered on its own.")
+                  "in that pause: flag it if it asks something else, if its correct option is not that answer, if "
+                  "its stem lacks a number or setup it needs to be answered on its own, or if a wrong option gives "
+                  "the same answer as the correct one (with a different reason or interpretation added).")
     gen, flags = _generate_with_critic(make=make, describe=describe, ids_of=ids_of, material=material, stage=f"video_{ku.id}",
-                                       model=critic_model, manifest=manifest, log=log, critic_checks=checks)
+                                       model=critic_model, manifest=manifest, log=log, critic_checks=checks,
+                                       must_pass=(f"cp-{ku.id}",))
     got = sorted(c.segment_idx for c in gen.claims)
     if got != claim_segments:
         raise ValueError(f"{ku.id}: claims for segments {got}, expected {claim_segments}")

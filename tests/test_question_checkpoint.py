@@ -86,9 +86,36 @@ def test_the_quiz_question_is_written_from_the_peers_question_and_answered_by_th
     prompt = video_prompt(KU, _script(), "slides", [2, 3], 2, level=2, beat_idx=1)
     assert ASK in prompt and ANSWER in prompt
     assert "THAT question as the multiple-choice question" in prompt
+    assert "Each wrong option gives a DIFFERENT answer" in prompt  # not the right answer with a wrong reason
     assert "Apply/Analyze" not in prompt  # the level's generic check is the earlier rule's
     earlier = video_prompt(KU, _script(predict_at=None), "slides", [2, 3], 3, level=2)
     assert "the last deliver segment" in earlier and ASK not in earlier.split("Narration by segment")[0]
+
+
+def _critic_run(monkeypatch, flagged_rounds: dict[str, list[str]], must_pass=()):
+    """generate_with_critic with a fake critic: round suffix -> the ids it objects to. Returns (makes, flags)."""
+    import assessment_agent.item_writing as iw
+
+    def fake_critic(_text, _material, _images, ids, *, stage, **_):
+        suffix = stage.rsplit("_", 1)[1]
+        return [iw.Verdict(id=i, ok=i not in flagged_rounds.get(suffix, []), issue="bad") for i in ids]
+
+    monkeypatch.setattr(iw, "critic_pass", fake_critic)
+    makes = []
+    _, flags = iw.generate_with_critic(make=lambda extra: makes.append(extra) or "g", describe=str,
+                                       ids_of=lambda g: ["cp-x", "ns-x"], material=("", []), stage="video_x",
+                                       model="m", manifest=None, log=lambda m: None, must_pass=must_pass)
+    return makes, flags
+
+
+def test_a_quiz_question_still_flagged_after_the_rewrite_gets_one_more(monkeypatch):
+    still = {"critic": ["cp-x"], "critic2": ["cp-x"]}
+    makes, flags = _critic_run(monkeypatch, still, must_pass=("cp-x",))
+    assert len(makes) == 3 and flags == []
+    makes, flags = _critic_run(monkeypatch, still)  # other callers keep one rewrite
+    assert len(makes) == 2 and [f["id"] for f in flags] == ["cp-x"]
+    makes, _ = _critic_run(monkeypatch, {"critic": ["ns-x"], "critic2": ["ns-x"]}, must_pass=("cp-x",))
+    assert len(makes) == 2  # only the named ids get the extra round
 
 
 def test_the_checker_wants_the_predict_line_to_be_the_peers_question_answered_by_the_explainer():

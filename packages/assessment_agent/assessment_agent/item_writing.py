@@ -90,9 +90,11 @@ def mcq_text(id_: str, m: MCQ) -> str:
 def generate_with_critic(
     *, make, describe, ids_of, material: tuple[str, list[dict]], stage: str, model: str, manifest: RunManifest,
     log: Callable[[str], None] = print, critic_checks: str = "", require_all_verdicts: bool = False,
+    must_pass: tuple[str, ...] = (),
 ):
     """make(extra) -> generated; describe(gen) -> text for the critic; ids_of(gen) -> ids; critic_checks: see
-    `critic_pass`. Returns (gen, remaining_flags)."""
+    `critic_pass`. Any objection gets one rewrite; an id in `must_pass` still flagged after it gets one more (e.g. the
+    in-video quiz question, which a learner meets at once). Returns (gen, remaining_flags)."""
     def review(gen, suffix):
         ids = ids_of(gen)
         verdicts = critic_pass(describe(gen), material[0], material[1], ids, stage=f"{stage}_{suffix}", model=model, manifest=manifest, checks=critic_checks)
@@ -105,11 +107,17 @@ def generate_with_critic(
                 bad.append(Verdict(id=ids[0], ok=False, issue="The review contains an unknown question ID."))
         return bad
 
+    def redo(bad, suffix):
+        feedback = "\n\nA reviewer found problems in your previous attempt. Fix them:\n" + "\n".join(f"- {v.id}: {v.issue}" for v in bad)
+        gen = make(feedback)
+        return gen, review(gen, suffix)
+
     gen = make("")
     bad = review(gen, "critic")
     if bad:
         log(f"  {stage}: critic objected to {[v.id for v in bad]} — regenerating once")
-        feedback = "\n\nA reviewer found problems in your previous attempt. Fix them:\n" + "\n".join(f"- {v.id}: {v.issue}" for v in bad)
-        gen = make(feedback)
-        bad = review(gen, "critic2")
+        gen, bad = redo(bad, "critic2")
+    if any(v.id in must_pass for v in bad):
+        log(f"  {stage}: critic still objects to {[v.id for v in bad]} — regenerating once more")
+        gen, bad = redo(bad, "critic3")
     return gen, [{"id": v.id, "issue": v.issue} for v in bad]
