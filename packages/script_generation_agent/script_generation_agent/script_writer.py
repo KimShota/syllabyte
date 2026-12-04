@@ -11,6 +11,7 @@ spending an extra LLM call.
 
 from __future__ import annotations
 
+import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -136,6 +137,40 @@ MAX_TURN_BEATS = 3
 NO_SLANG_STEPS = ("objective", "check")
 
 
+# After the video's pause (the peer's predict question) the explainer's line says the answer AND why it holds
+# (plan/checkpoint-answers-plan.md): a reason word, or the answer, a colon and how it follows ("Four: three to reach
+# A, plus one more to C."). A bare answer ("It tends to e to the t squared over two.") leaves the viewer who just
+# answered in the pause unable to check their reasoning.
+_REASON = re.compile(r"\b(?:because|since|so|which means|that means|this means|meaning|that's why|this is why|"
+                     r"which is why|therefore|thus|hence|follows|as a result|given that|thanks to)\b", re.I)
+_LEAD = re.compile(r"^\W*(?:and\s+)?so\b\W*", re.I)  # a line-opening "So, ..." links back; it gives no reason
+_INTERJECTIONS = {"yes", "yep", "no", "nope", "right", "exactly", "correct", "true", "sure", "well", "okay", "ok",
+                  "look", "see", "wait", "now", "yeah", "close", "nice"}
+
+
+def gives_reason(line: str) -> bool:
+    """The line gives a reason, not just an answer: a reason word, or "answer: how it follows" (the part before the
+    colon is not just "Yes" or "Exactly")."""
+    text = _LEAD.sub("", line.replace("\u2019", "'"))
+    if _REASON.search(text):
+        return True
+    head, colon, tail = text.partition(":")
+    if not colon:
+        return False
+    if head.strip(" \t,.!").lower() in _INTERJECTIONS:
+        return gives_reason(tail)
+    return len(tail.split()) >= 3
+
+
+def is_question(text: str) -> bool:
+    return text.rstrip().rstrip('"\u201d\'').endswith("?")
+
+
+# Only the predict question pauses the video (animation_agent/ui_manifest.py): a line that tells the viewer to pause
+# or take a turn anywhere else asks them to stop where the video goes on, and the writer leaves it unanswered.
+_TELLS_PAUSE = re.compile(r"^\W*(?:[A-Z][a-z]+,\s*)?(?:pause|your turn)\b", re.I)
+
+
 def validate_dialogue(script: DialogueScript, refute: bool | None = None, tone: str = "casual") -> list[str]:
     """validate_script's checks plus the dialogue's tutoring-frame and slang rules
     (research_notes/dialogue-framework.md). Problems name segments and beats the way the prompt does. `refute`: the
@@ -193,10 +228,14 @@ def validate_dialogue(script: DialogueScript, refute: bool | None = None, tone: 
         ask, reply = seg.beats[j - 1], seg.beats[j]
         if ask.speaker != "peer":
             problems.append(f"{name} beat {j}: the predict line is the peer's question (speaker \"peer\")")
-        if not ask.narration.rstrip().rstrip('"\u201d\'').endswith("?"):
+        if not is_question(ask.narration):
             problems.append(f"{name} beat {j}: the predict line is a question: end it with a question mark")
         if reply.speaker != "explainer":
             problems.append(f"{name} beat {j + 1}: the explainer answers the peer's predict question here")
+        elif not gives_reason(reply.narration):
+            problems.append(f"{name} beat {j + 1}: the video pauses on the peer's question just before this line, so "
+                            "it gives the answer AND why it holds: the answer, then the reason (\"..., because ...\", "
+                            "\"..., so ...\", or \"answer: how it follows\")")
     if any(b.step == "predict" for seg in (prepare, initiate, end) for b in seg.beats):
         problems.append("predict lines belong in the deliver segments")
 
@@ -218,6 +257,23 @@ def validate_dialogue(script: DialogueScript, refute: bool | None = None, tone: 
         if run == MAX_TURN_BEATS + 1:
             name, j, b = beats[k]
             problems.append(f"{name} beat {j}: the {b.speaker} speaks more than {MAX_TURN_BEATS} beats in a row")
+
+    # every question is answered: the other character speaks next (answering it, or turning it back), and the video
+    # never ends on one
+    for k, (name, j, b) in enumerate(beats):
+        if not is_question(b.narration):
+            continue
+        if k + 1 == len(beats):
+            problems.append(f"{name} beat {j} is a question, and the video ends on it: say it as a statement")
+        elif beats[k + 1][2].speaker == b.speaker:
+            other = "peer" if b.speaker == "explainer" else "explainer"
+            problems.append(f"{name} beat {j} asks a question, so the next line is the {other}'s, answering it; "
+                            f"the {b.speaker} speaks again instead ({beats[k + 1][0]} beat {beats[k + 1][1]}): say "
+                            "it as a statement, not a question")
+    for name, j, b in beats:
+        if b.step != "predict" and _TELLS_PAUSE.search(b.narration):
+            problems.append(f"{name} beat {j} tells the viewer to pause or take a turn: the video pauses by itself, "
+                            "only after the peer's predict question; ask the other character instead")
 
     slang = [(name, j, b, find_slang(b.narration)) for name, j, b in beats]
     used = sum(len(found) for *_, found in slang)

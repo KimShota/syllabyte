@@ -65,8 +65,12 @@ def peer_asks(what: str) -> Slot:
 
 
 def answers(does: str) -> Slot:
-    """The line right after the peer's predict question: the explainer answers it, and its picture shows the answer."""
-    return Slot("explainer", "build", f"Answers the peer's question: {does}", move="result")
+    """The line right after the peer's predict question: the explainer answers it, with the reason, and its picture
+    shows the answer (plan/checkpoint-answers-plan.md)."""
+    return Slot("explainer", "build", f"Answers the peer's question: {does} Says the answer outright, then why it "
+                                      "holds (\"..., because ...\", \"..., so ...\", or \"answer: how it follows\"): "
+                                      "the viewer who answered it in the pause checks their answer and their reason.",
+                move="result")
 LAST_BUILD = "Completes the idea: states the key fact the picture now shows."
 
 
@@ -738,6 +742,12 @@ def part_lines(snaps: list[dict], part: Part) -> list[tuple[Slot, str | None]]:
     speakers: list[str] = []
     for _ in queue:
         speakers.insert(0, last if not speakers else other[speakers[0]])
+    # a question is answered by the other character (validate_dialogue): after a lead that ends on one, the build
+    # lines start with the other character and take turns from there, even if the last then speaks before the tail's
+    # first in the same voice
+    asked = lead[-1].speaker if lead and lead[-1].step in ("question", "predict") else None
+    if asked and speakers and speakers[0] == asked:
+        speakers = [other[asked] if k % 2 == 0 else asked for k in range(len(speakers))]
     for j, (s, speaker) in enumerate(zip(queue, speakers)):
         does = part.last if j == len(queue) - 1 and not tail and speaker == E else part.build
         out.append((Slot(speaker, "build", does), s["name"]))
