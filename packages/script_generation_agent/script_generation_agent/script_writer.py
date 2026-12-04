@@ -150,8 +150,14 @@ _INTERJECTIONS = {"yes", "yep", "no", "nope", "right", "exactly", "correct", "tr
 
 def gives_reason(line: str) -> bool:
     """The line gives a reason, not just an answer: a reason word, or "answer: how it follows" (the part before the
-    colon is not just "Yes" or "Exactly")."""
-    text = _LEAD.sub("", line.replace("\u2019", "'"))
+    colon is not just "Yes" or "Exactly"). A casual phrase ("Plot twist: it goes to zero.") is taken out first, and a
+    sentence opening with "So" is what follows from the answer, not why it holds (runs/lecture-plan/prob-ch9/
+    videos-L2-checkpoint: "Plot twist: it goes to zero. So the sample mean converges to mu in probability.")."""
+    text = line.replace("\u2019", "'")
+    for phrase in find_slang(text):
+        text = re.sub(re.escape(phrase), "", text, count=1, flags=re.I)
+    text = text.strip(" \t,;:.!-\u2014")  # what the phrase left behind ("Plot twist: ...")
+    text = " ".join(_LEAD.sub("", s) for s in re.split(r"(?<=[.!?])\s+", text.strip()))
     if _REASON.search(text):
         return True
     head, colon, tail = text.partition(":")

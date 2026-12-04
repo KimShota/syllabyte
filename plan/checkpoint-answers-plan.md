@@ -33,6 +33,16 @@
   and the explanation ("why the right option is right", item_writing). The checkpoint question's explanation is now
   asked to give the same reason the explainer gives.
 
-## Not checked yet
+## Live check (2026-12-04)
 
-- No live video has been made with these rules (about $0.22 a video).
+Two Ch9 videos at Level 2, casual: `runs/lecture-plan/prob-ch9/videos-L2-checkpoint` (main checkout), $0.45.
+
+- CLT statement: the first draft's answer had no reason; the check sent it back, and it came back as "It tends to N
+  zero, one, because the centered mean now has spread one and the CLT gives a bell." (a reason, if a thin one).
+- Weak law: "Plot twist: it goes to zero. So the sample mean converges to mu in probability." passed the first
+  version of the check: the casual phrase made it look like "answer: how it follows", and the "So" sentence is what
+  follows from the answer, not why it holds. The check now takes casual phrases out first and does not count a
+  sentence opening with "So"; that line would now be sent back.
+- Every question in both videos was answered by the other character; no line told the viewer to pause.
+- The check finds a reason word, not a good reason: whether the reason is right and enough is the critic's job (its
+  rubric now marks an answer with no reason down).

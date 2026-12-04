@@ -135,6 +135,8 @@ def test_exactly_one_predict_line_before_its_answer():
     "Yes: it tends to e to the t squared over two, since one plus x over n to the n tends to e to the x.",
     "Sixty-four: sixteen times four, since eight is four doubled.",
     "It shrinks to zero, which means the sample mean settles at mu.",
+    "Plot twist: it goes to zero, because n grows while sigma and epsilon stay fixed.",
+    "It tends to N zero, one, because the centered mean now has spread one. Seeing that hits different.",
 ])
 def test_an_answer_with_its_reason(line):
     assert gives_reason(line)
@@ -146,6 +148,8 @@ def test_an_answer_with_its_reason(line):
     "Exactly: it tends to e to the t squared over two.",  # "Exactly:" is no reason
     "So it gets longer by lambda.",  # a line-opening "So" links back; it gives no reason
     "Two.",
+    # runs/lecture-plan/prob-ch9/videos-L2-checkpoint: a casual phrase before a colon, then a consequence
+    "Plot twist: it goes to zero. So the sample mean converges to mu in probability.",
 ])
 def test_an_answer_without_its_reason(line):
     assert not gives_reason(line)
