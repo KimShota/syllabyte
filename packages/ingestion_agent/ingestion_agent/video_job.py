@@ -16,7 +16,7 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
-from animation_agent.ui_manifest import build_ui_manifest, checkpoint_segment_index, source_slide_numbers
+from animation_agent.ui_manifest import build_ui_manifest, checkpoint_position, source_slide_numbers
 from assessment_agent.video_app_data import (
     balance_positions,
     generate_video_gen,
@@ -95,7 +95,7 @@ def run_video_job(
         log(f"video {ku.id}: writing its questions and claims")
         text, images = slides_material(slides)
         return generate_video_gen(
-            ku, script, {"checkpoint_times": {"segment_idx": checkpoint_segment_index(script)}}, (with_correction(ku, text), images),
+            ku, script, {"checkpoint_times": checkpoint_position(script)}, (with_correction(ku, text), images),
             model=model, critic_model=critic_model, manifest=manifest, log=log, level=level,
         )
 

@@ -53,6 +53,20 @@ class Slot:
 
 
 BUILD = "Takes the next step: says what the picture now shows, with its values."
+
+
+def peer_asks(what: str) -> Slot:
+    """The predict line: the peer asks the question this part builds to, and the video pauses right after it, before
+    the answer is said or drawn, for the viewer to answer it as the video's quiz question (the checkpoint:
+    animation_agent/ui_manifest.py; its multiple-choice form: assessment_agent/video_app_data.py)."""
+    return Slot("peer", "predict", f"Asks, in their own words, {what}: a real question with one right answer, which "
+                                   "the next line gives. It never states or hints at the answer, and never tells the "
+                                   "viewer to pause (the video pauses by itself).", "hold")
+
+
+def answers(does: str) -> Slot:
+    """The line right after the peer's predict question: the explainer answers it, and its picture shows the answer."""
+    return Slot("explainer", "build", f"Answers the peer's question: {does}", move="result")
 LAST_BUILD = "Completes the idea: states the key fact the picture now shows."
 
 
@@ -136,20 +150,17 @@ def _esc(text: str) -> str:
 def _end(level: int) -> Part:
     return {
         1: Part((Slot(P, "check", "Restates the one big idea in their own words.", "may"),
-                 Slot(E, "check", "Confirms it in one line, saying plainly what the idea means: what the quick "
-                                  "check will ask.", "hold")),
+                 Slot(E, "check", "Confirms it in one line, saying plainly what the idea means.", "hold")),
                 band=(0, 1), program="the one big idea, with everything it needs on screen.",
                 brief="END: {peer} restates the one big idea in their own words; {explainer} confirms it, saying "
                       "plainly what it means."),
         2: Part((Slot(P, "check", "Applies the idea to a related case in one line, in their own words.", "may"),
-                 Slot(E, "check", "Confirms it, saying which step or reason made it work: what the quick check "
-                                  "will ask.", "hold")),
+                 Slot(E, "check", "Confirms it, saying which step or reason made it work.", "hold")),
                 band=(0, 1), program="the idea applied to a related case, with everything it needs on screen.",
                 brief="END: {peer} applies the idea to a related case in one line; {explainer} confirms it and says "
                       "which step or reason made it work."),
         3: Part((Slot(P, "check", "Carries the principle to a new case or condition, in one line.", "may"),
-                 Slot(E, "check", "Confirms it, naming what justifies the choice: what the quick check will ask.",
-                      "hold")),
+                 Slot(E, "check", "Confirms it, naming what justifies the choice.", "hold")),
                 band=(0, 1), program="the principle carried to a new case or condition, with what it needs on screen.",
                 brief="END: {peer} carries the principle to a new case or condition (transfer); {explainer} "
                       "confirms it and names what justifies it."),
@@ -217,13 +228,14 @@ def _parts_l1(kind: str, has_prereqs: bool) -> dict[str, Part]:
         deliver_2 = Part(
             (Slot(P, "question", "Asks how the next step goes.", "hold", move="followup"),
              Slot(E, "build", "Does it, naming what it is for and the values it uses.")),
-            (Slot(E, "predict", "To the viewer: pause and guess the result of the last step.", "hold"),
-             Slot(P, "build", "Gives the result: the answer to the predict line.", move="result")),
+            (peer_asks("what the result of the last step will be"),
+             answers("gives the result and the reason it follows.")),
             fill=1, build=step,
-            program="the worked example to its end, one per step; the last is its result, which the viewer is asked "
-                    "to predict first.",
-            brief="Second DELIVER: the FULL worked example to its end, every step shown and named; the viewer "
-                  "guesses the result of the last step (the predict line) before {peer} gives it.")
+            program="the worked example to its end, one per step; the last is its result, which {peer} asks for "
+                    "first.",
+            brief="Second DELIVER: the FULL worked example to its end, every step shown and named; {peer} asks "
+                  "what the last step's result will be (the predict line: the video pauses there for the viewer to "
+                  "answer) and {explainer} gives it.")
     else:
         prepare = _goal(
             "Opens the video with its goal in one plain sentence: what it is about and what the viewer will be able "
@@ -262,15 +274,15 @@ def _parts_l1(kind: str, has_prereqs: bool) -> dict[str, Part]:
                               "numbers, and the steps it will take, in order."),
              Slot(P, "question", "Asks how to do the first step.", "hold", move="followup"),
              Slot(E, "build", "Does the first step, naming what it is for and each quantity as it is used.")),
-            (Slot(E, "predict", "To the viewer: pause and guess the result of the last step.", "hold"),
-             Slot(P, "build", "Gives the result: the answer to the predict line.", move="result")),
+            (peer_asks("what the result of the last step will be"),
+             answers("gives the result and the reason it follows.")),
             fill=1, build="Does the next step, naming what it is for and the values it uses.",
             program=f"{L1_NUMBER_EXAMPLE} The first snapshot sets it up with its numbers, the second does its first "
-                    "step, then one per step; the last is its result, which the viewer is asked to predict first.",
+                    "step, then one per step; the last is its result, which {peer} asks for first.",
             brief="Second DELIVER: a FULL worked example with numbers, one small step per line, each step named by "
                   "what it is for (\"step one: the top row\") and each quantity named as it is used. "
-                  + _esc(L1_NUMBER_EXAMPLE) + " {peer} asks how to do the first step; the viewer guesses the last "
-                  "result (the predict line).")
+                  + _esc(L1_NUMBER_EXAMPLE) + " {peer} asks how to do the first step; at the end {peer} asks what "
+                  "the last result will be (the predict line: the video pauses there) and {explainer} gives it.")
     return {"prepare": prepare, "initiate": initiate, "deliver_1": deliver_1, "deliver_2": deliver_2,
             "end": _end(1)}
 
@@ -329,24 +341,26 @@ def _parts_l2(kind: str, refute: bool, misconception: str | None) -> dict[str, P
                     Slot(E, "feedback", "Flags the mistake: says why it fails and what the step really does."))
             program = ("the example's next steps: the first is the common mistake drawn as a state, snap(..., "
                        "wrong=True); the second shows what the step really does; one per step after; the last is a "
-                       "step the viewer is asked to do first.")
+                       "step {peer} asks about first.")
             brief = ("Second DELIVER: partly worked: {explainer} asks {peer} to do the next step; {peer} does it the "
                      "common wrong way" + which + ", confidently (misconception true); in the very next line "
-                     "{explainer} flags the mistake with the reason it fails and what the step really does. One later "
-                     "step is left for the viewer (the predict line) before {peer} does it.")
+                     "{explainer} flags the mistake with the reason it fails and what the step really does. For one "
+                     "later step {peer} asks what it gives (the predict line: the video pauses there for the viewer "
+                     "to answer) before {explainer} does it.")
         else:
             lead = (Slot(E, "question", "Asks the peer to do the next key step.", "hold"),
                     Slot(P, "answer", "Does it, saying why it works.", "may"),
                     Slot(E, "feedback", "Confirms it and adds what the step is for."))
             program = ("the example's next steps: the first is the step {peer} does; one per step after; the last is "
-                       "a step the viewer is asked to do first. Never wrong=True here.")
+                       "a step {peer} asks about first. Never wrong=True here.")
             brief = ("Second DELIVER: partly worked: {explainer} asks {peer} to do the next key step; {peer} does it "
-                     "and says why; {explainer} confirms and adds what it is for. One later step is left for the "
-                     "viewer (the predict line) before {peer} does it.")
+                     "and says why; {explainer} confirms and adds what it is for. For one later step {peer} asks "
+                     "what it gives (the predict line: the video pauses there for the viewer to answer) before "
+                     "{explainer} does it.")
         deliver_2 = Part(
             lead,
-            (Slot(E, "predict", "To the viewer: pause and do the last step yourself, before it is shown.", "hold"),
-             Slot(P, "build", "Does that step: the answer to the predict line.", move="result")),
+            (peer_asks("what the last step gives"),
+             answers("does that step, saying why it works.")),
             program=program, brief=brief)
     else:
         prepare = _goal(
@@ -391,22 +405,20 @@ def _parts_l2(kind: str, refute: bool, misconception: str | None) -> dict[str, P
             (Slot(E, "build", "Sets up one worked example from the slides, naming its numbers."),
              Slot(P, "question", "Asks why a key step works.", "hold", move="followup"),
              Slot(E, "feedback", "Gives the reason that step works.")),
-            (Slot(E, "predict", "To the viewer: pause and work out the next step yourself, before it is shown.",
-                  "hold"),
-             Slot(P, "build", "Does that step: the answer to the predict line.", move="result")),
+            (peer_asks("what the next step gives"),
+             answers("does that step, saying why it works.")),
             planned=(Slot(E, "build", "Sets up one worked example from the slides, naming its numbers."),
                      Slot(P, "question", "Asks why a key step works.", "hold", move="followup"),
                      Slot(E, "feedback", "Gives the reason that step works."),
-                     Slot(E, "predict", "To the viewer: pause and work out the next step yourself, before it is "
-                                        "shown.", "hold"),
-                     Slot(P, "build", "Does that step: the answer to the predict line.", move="result"),
-                     Slot(E, "build", "Confirms it and ties it back to the idea.")),
+                     peer_asks("what the next step gives"),
+                     answers("does that step, saying why it works."),
+                     Slot(P, "build", "Ties the result back to the idea, in their own words.")),
             program="one worked example from the slides, key steps only: the first sets it up with its numbers, the "
                     "second shows the key step whose reason the lines give, then one per key step; the last is a "
-                    "step the viewer is asked to work out first.",
+                    "step {peer} asks about first.",
             brief="Second DELIVER: partly worked: ONE example from the slides, key steps only. {peer} asks why a key "
-                  "step works and {explainer} gives the reason; one step is left for the viewer to work out (the "
-                  "predict line) before {peer} does it.")
+                  "step works and {explainer} gives the reason; for one step {peer} asks what it gives (the predict "
+                  "line: the video pauses there for the viewer to answer) before {explainer} does it.")
     return {"prepare": prepare, "initiate": initiate, "deliver_1": deliver_1, "deliver_2": deliver_2,
             "end": _end(2)}
 
@@ -468,15 +480,16 @@ def _parts_l3(kind: str, refute: bool, misconception: str | None, alternative: s
         (Slot(P, "question", "Asks how the method runs on it." if kind == "procedure" else "Asks how we can be sure.",
               "hold", move="followup"),
          Slot(E, "build", runs)),
-        (Slot(E, "predict", "To the viewer: pause and predict the result of the last step.", "hold"),
-         Slot(P, "build", "Gives it: the conclusion that answers the opening challenge.", move="surprise")),
+        (peer_asks("what the conclusion will be: the answer to the opening challenge"),
+         answers("gives the conclusion that settles the opening challenge, and what justifies it.")),
         band=(2, 5), build="Takes the argument one step further (2-3 steps in all): says what the picture now shows.",
         program="a short worked argument that settles the challenge, 2-3 steps: the first shows the decisive step, "
-                "one per step after; the last is the conclusion, which the viewer is asked to predict first. Short, "
-                "but never skipped.",
+                "one per step after; the last is the conclusion, which {peer} asks for first. Short, but never "
+                "skipped.",
         brief="Second DELIVER: concise worked reasoning, 2-3 key steps (a short argument, a counterexample worked "
               "through, or the comparison checked on the case): never a full walk-through and never skipped. {peer} "
-              "asks how we can be sure; the viewer predicts the conclusion before {peer} gives it.")
+              "asks how we can be sure; then {peer} asks what the conclusion is (the predict line: the video pauses "
+              "there for the viewer to answer) and {explainer} gives it.")
     return {"prepare": prepare, "initiate": initiate, "deliver_1": deliver_1, "deliver_2": deliver_2,
             "end": _end(3)}
 
@@ -714,4 +727,4 @@ def planned_lines(part: Part) -> list[Slot]:
 
 
 __all__ = ["BUILD", "EMPHASES", "LAST_BUILD", "LENGTH_RUBRIC", "LEVEL_NAMES", "PARTS", "PHASES", "Part", "Sequence",
-           "Slot", "as_sequence", "choose", "part_lines", "planned_lines", "with_emphasis"]
+           "Slot", "answers", "as_sequence", "choose", "part_lines", "peer_asks", "planned_lines", "with_emphasis"]

@@ -50,7 +50,7 @@ def _segments():
             beat("Not gonna lie, I think every vector gets rotated by the matrix.", "peer", "answer", True),
             beat(f"Not every one: an eigenvector only gets scaled, because {filler}.", "explainer", "feedback"),
             beat(f"So the eigenvector stays on its own line, and {filler}.", "explainer", "build"),
-            beat(f"Pause and guess how much longer it gets, since {filler}.", "peer", "predict"),
+            beat(f"So since {filler}, how much longer does it get?", "peer", "predict"),
             beat(f"It gets longer by the eigenvalue, lambda, which is two here and {filler}.", "explainer", "build"),
         ]},
         {"phase": "deliver", "source_refs": REF, "beats": [

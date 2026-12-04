@@ -48,21 +48,48 @@ class VideoGen(BaseModel):
     claims: list[ClaimGen]
 
 
+def _misconception_option(ku: KnowledgeUnit) -> str:
+    m = (getattr(ku, "misconception", None) or "").strip()
+    return f" One wrong option is this common misconception: {m}" if m else ""
+
+
 def checkpoint_focus(ku: KnowledgeUnit, level: int | None) -> str:
-    """What the checkpoint asks at the viewer's level (plan/instructional-sequences-plan.md): every video ends on a
-    learner response, worded for its sequence's goal (sequence.CHECK). "" without a level."""
+    """What the checkpoint asks at the viewer's level (plan/instructional-sequences-plan.md), for a script without
+    the peer's question (the earlier rule): worded for its sequence's goal (sequence.CHECK). "" without a level."""
     if level not in (1, 2, 3):
         return ""
     from script_generation_agent.sequence import CHECK
 
-    out = f" At this viewer's level (Level {level}) it asks {CHECK[level]}."
-    if (getattr(ku, "misconception", None) or "").strip():
-        out += f" One wrong option is this common misconception: {ku.misconception.strip()}"
-    return out
+    return f" At this viewer's level (Level {level}) it asks {CHECK[level]}." + _misconception_option(ku)
+
+
+def _beat_lines(script: dict, i: int) -> list[str]:
+    seg = script["segments"][i]
+    return [b["narration"] for b in seg.get("beats") or []]
+
+
+def checkpoint_task(ku: KnowledgeUnit, script: dict, segment_idx: int, beat_idx: int | None, level: int | None) -> str:
+    """The prompt's checkpoint item. With the peer's question (ui_manifest.question_beat) the quiz question IS that
+    question: the video pauses right after the peer asks it and goes on with the explainer's answer, so the right
+    option is that answer. Without one, the earlier rule: a question on the last deliver segment's main idea."""
+    if beat_idx is None:
+        return (f"checkpoint: a question about the main idea taught in segment {segment_idx} (the last deliver "
+                f"segment). The video pauses on it right after that segment.{checkpoint_focus(ku, level)}")
+    lines = _beat_lines(script, segment_idx)
+    asked, answer = lines[beat_idx], " ".join(lines[beat_idx + 1:beat_idx + 3])
+    return (f"checkpoint: the video pauses right after the peer (the student character) asks, in segment "
+            f"{segment_idx}: \"{asked}\" The video then goes on with the explainer's answer: \"{answer}\" Write "
+            "THAT question as the multiple-choice question the viewer answers during the pause: the stem asks what "
+            "the peer asks, made self-contained (give the numbers, values or setup from the earlier lines that it "
+            "needs, since the student sees only the question); the correct option is the answer the explainer's next "
+            "line gives, and the explanation agrees with it; the wrong options are plausible mistakes about this "
+            f"step, never trick wording.{_misconception_option(ku)} Ask nothing the video has not set up by the "
+            "moment it pauses.")
 
 
 def video_prompt(ku: KnowledgeUnit, script: dict, slide_text: str, claim_segments: list[int], last_deliver: int, extra: str = "",
-                 level: int | None = None) -> str:
+                 level: int | None = None, beat_idx: int | None = None) -> str:
+    """`last_deliver`: the checkpoint's segment (the peer's question's, when `beat_idx` names it: checkpoint_task)."""
     seg_lines = "\n".join(f"[segment {i} · {s['phase']}] {s['narration'] if 'narration' in s else ' '.join(b['narration'] for b in s['beats'])}" for i, s in enumerate(script["segments"]))
     return f"""A 70-second explainer video was made for this knowledge unit.
 
@@ -73,7 +100,7 @@ Narration by segment:
 {seg_lines}
 
 Write:
-1. checkpoint: a question about the main idea taught in segment {last_deliver} (the last deliver segment). The video pauses on it right after that segment.{checkpoint_focus(ku, level)}
+1. {checkpoint_task(ku, script, last_deliver, beat_idx, level)}
 2. next_session: a DIFFERENT question on the same idea, asked a day later to test memory. It must not reuse the checkpoint's wording or options.
 3. prove_it: one question a student who already knows this topic would answer correctly, but a student who does not would likely miss. It tests the core concept, not trivia.
 4. sentence_frame_template: ONE sentence that captures the core idea, with exactly two blanks written as ___ (three underscores). sentence_frame_answers: the two words/phrases that fill them, in order.
@@ -108,13 +135,14 @@ def generate_video_gen(
     """The video's three questions, sentence frame and one claim per deliver/end segment, written from the slides and
     checked by a critic pass (flags are returned, not fatal). Raises ValueError if the claims or the frame are unusable."""
     last_deliver = manifest_ui["checkpoint_times"]["segment_idx"]
+    beat_idx = manifest_ui["checkpoint_times"].get("beat_idx")
     claim_segments = claim_segments_of(script)
 
     def make(extra: str) -> VideoGen:
         for _ in range(2):
             g = structured(
                 schema=VideoGen,
-                content=[text_block(video_prompt(ku, script, material[0], claim_segments, last_deliver, extra, level)),
+                content=[text_block(video_prompt(ku, script, material[0], claim_segments, last_deliver, extra, level, beat_idx)),
                          *material[1]],
                 system=ITEM_SYSTEM, stage="ui_video_items", ku_id=ku.id, model=model, max_tokens=16000, manifest=manifest,
             )
@@ -140,8 +168,15 @@ def generate_video_gen(
     def ids_of(g: VideoGen) -> list[str]:
         return [f"cp-{ku.id}", f"ns-{ku.id}", f"pi-{ku.id}"] + [f"claim-{ku.id}-{c.segment_idx}" for c in g.claims]
 
+    checks = ""
+    if beat_idx is not None:  # the quiz question is the peer's question, answered by the explainer's next line
+        lines = _beat_lines(script, last_deliver)
+        checks = (f"The video pauses right after the student character asks: \"{lines[beat_idx]}\" and then answers: "
+                  f"\"{' '.join(lines[beat_idx + 1:beat_idx + 3])}\". cp-{ku.id} is the question the viewer answers "
+                  "in that pause: flag it if it asks something else, if its correct option is not that answer, or if "
+                  "its stem lacks a number or setup it needs to be answered on its own.")
     gen, flags = _generate_with_critic(make=make, describe=describe, ids_of=ids_of, material=material, stage=f"video_{ku.id}",
-                                       model=critic_model, manifest=manifest, log=log)
+                                       model=critic_model, manifest=manifest, log=log, critic_checks=checks)
     got = sorted(c.segment_idx for c in gen.claims)
     if got != claim_segments:
         raise ValueError(f"{ku.id}: claims for segments {got}, expected {claim_segments}")

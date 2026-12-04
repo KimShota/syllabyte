@@ -40,6 +40,10 @@ DEFAULT_KOKORO_VOICE = "af_heart"
 BEAT_GAP_SECONDS = 0.25
 # In a dialogue, the pause when the other character starts talking: short, so the back-and-forth stays snappy.
 SPEAKER_GAP_SECONDS = 0.12
+# After the peer's predict question: the video pauses there for the viewer to answer it (the checkpoint,
+# ui_manifest.checkpoint_times), and the app finds the pause time on a 0.25 s tick, up to half a second of video at
+# double speed. The silence keeps that overshoot clear of the answer's first word and picture.
+QUESTION_GAP_SECONDS = 1.0
 
 _kokoro_pipelines: dict[str, object] = {}  # one per accent; loading the model takes a few seconds
 
@@ -245,7 +249,8 @@ def _dialogue_voices_and_gaps(script: DialogueScript, i: int) -> tuple[list[str]
     beats = script.segments[i].beats
     voices = [cast.of(b.speaker).voice for b in beats]
     gaps = [
-        SPEAKER_GAP_SECONDS if j + 1 < len(beats) and beats[j + 1].speaker != b.speaker else BEAT_GAP_SECONDS
+        QUESTION_GAP_SECONDS if b.step == "predict"
+        else SPEAKER_GAP_SECONDS if j + 1 < len(beats) and beats[j + 1].speaker != b.speaker else BEAT_GAP_SECONDS
         for j, b in enumerate(beats)
     ]
     return voices, gaps

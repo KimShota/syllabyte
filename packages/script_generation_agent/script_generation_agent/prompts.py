@@ -326,14 +326,17 @@ Inside each phase the beats follow the five-step tutoring frame. Tag every beat 
   feedback  - {explainer} says what is right or wrong in the answer and EXPLAINS WHY. "No, that's wrong" alone does \
 not count: give the reason, then what holds instead.
   build     - the two work toward the full answer, one step per beat. {peer} can take steps too.
-  predict   - a line to the viewer: pause and guess, before the answer is shown ("Pause — what do you think \
-happens to the second vector?").
+  predict   - {peer} asks the question the example builds to, in their own words, right before the beat that \
+answers it ("Wait, so what happens to the second vector?"). It is a real question with one right answer, which \
+{explainer} gives in the next beat; it never states or hints at the answer and never tells the viewer to pause: the \
+video pauses by itself after it, and the viewer answers it as a quiz question.
   check     - {peer} restates the idea in their own words; {explainer} confirms or sharpens it.
   objective - {explainer} states what the viewer will be able to do.
 `misconception` is false on every beat except a wrong answer by {peer}.
 
 {phases}
-Exactly one beat in the two DELIVER segments is a "predict" line, placed right before the beat that shows the answer.
+Exactly one beat in the two DELIVER segments is a "predict" line, {peer}'s, placed right before {explainer}'s \
+beat that gives the answer.
 Keep it a conversation: both characters speak in every DELIVER segment, and nobody speaks more than 3 beats in a row.
 
 """
@@ -423,8 +426,9 @@ together -> the peer restating it. Also judge:
 beat is teaching, not an error — do not flag it as unsupported. Flag it only if the correction is missing, comes \
 late, or is itself wrong, or if the wrong idea is presented as true anywhere.
   - pedagogical_coherence: every correction explains WHY (a bare "no, that's wrong" is an issue); {peer}'s \
-questions are deep (why / how / what if / compare), not filler; the predict line comes right before its answer; \
-{peer} restates the idea at the end.{refute}
+questions are deep (why / how / what if / compare), not filler; {peer}'s predict line is a real question with one \
+right answer, asked right before {explainer} gives it, and gives nothing away; {peer} restates the idea at the \
+end.{refute}
   - learner_appropriateness: slang only from the casual phrases, never in place of a course term, never in a \
 definition, formula or the recap, and never mocking the wrong answer; the lines stay easy to follow for a viewer \
 whose first language is not English.
@@ -453,8 +457,9 @@ SHARED_RUBRIC = """\
 How the video is scored (0-10 each; 7 or more on every one passes):
   - pedagogical_coherence: each line does its step's job in the tutoring frame: a question is a deep one (why, \
 how, what if, compare), never filler; the explainer's feedback gives the REASON a wrong idea is wrong and what \
-holds instead; the predict line asks the viewer to guess right before the answer; the peer's restatement at the \
-end is the one big idea. Pacing fits a 70-100 second short.
+holds instead; the predict line is the peer's real question with one right answer, asked right before the \
+explainer gives it, and gives nothing away (the video pauses after it for the viewer to answer); the peer's \
+restatement at the end is the one big idea. Pacing fits a 70-100 second short.
   - conceptual_accuracy: every claim matches the slides. A wrong idea the peer voices and the explainer corrects \
 in the next line is teaching, not an error. Flag any unsupported claim, wrong formula or invented detail. A \
 statement is no stronger than what supports it: an approximation is called one (a partial sum is close to the \

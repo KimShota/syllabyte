@@ -58,7 +58,8 @@ def test_the_plan_passes_the_dialogue_checks_by_construction(level, prereqs):
         beats = {}
         for k, b in enumerate(seg.beats, 1):
             words = " ".join(["word"] * b.words[0])
-            beats[b.key(k)] = {"draw": [], "narration": ("No cap, " if b.slang else "") + words}
+            ask = "?" if b.step == "predict" else ""  # the peer's predict line is a real question
+            beats[b.key(k)] = {"draw": [], "narration": ("No cap, " if b.slang else "") + words + ask}
         data[seg.key] = {"source_refs": REFS, "sketches": ["x"] * len(seg.beats), **beats}
     script = storyboard.assemble(storyboard.storyboard_model(plan).model_validate(data), plan, KU)
     assert validate_dialogue(script) == []

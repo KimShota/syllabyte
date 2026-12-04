@@ -344,7 +344,8 @@ def test_a_still_point_line_goes_to_the_fix_call_and_a_note_only_one_is_kept_for
     monkeypatch.setattr(storyboard, "structured", fake)
     plan = storyboard.skeleton(2)
     board = example_board(plan)
-    board.deliver_2.b6_explainer_build.draw = []  # "Yes, six checks for six cells: ..." names no cell
+    board.deliver_2.b6_peer_build.draw = []
+    board.deliver_2.b6_peer_build.narration = "Oh, so the worst case is the slowest search of all."  # names no cell
     board.end.b2_explainer_check.draw = ['q = Note(text="every cell")']
     board.prepare.b2_peer_question.draw = ['q = Note(text="why care?")']
     storyboard.finish(storyboard.assemble(board, plan, KU), ku_id="ku-x")

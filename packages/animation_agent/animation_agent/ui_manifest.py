@@ -21,10 +21,17 @@ from pathlib import Path
 
 from syllabyte_common.learner import Checkpoint, SegmentSpan, TranscriptRow
 
-# Checkpoint rule (plan Q29/D5): exactly one per video, at the end of the LAST
-# deliver segment, so it tests the main content and "Rewatch this part" jumps
-# to the start of that same segment.
+# Checkpoint rule: exactly one per video. Since 2026-12-04 it is the peer's question (the "predict" line: the peer
+# asks what the example builds to, and the explainer's next line answers it). The video pauses right after the
+# question is asked, before the answer is said or drawn, and the quiz question is that question
+# (assessment_agent/video_app_data.py); answering it, the viewer then hears the answer. "Rewatch this part" jumps to the
+# start of the question's segment. A script without one (older, or not a dialogue) keeps the earlier rule (plan
+# Q29/D5): the end of the LAST deliver segment.
 CHECKPOINT_PHASE = "deliver"
+QUESTION_STEP = "predict"
+# How long after the question's last word the video pauses: the beat's silence after it (tts.QUESTION_GAP_SECONDS)
+# covers this and the app's tick.
+QUESTION_PAUSE_AFTER_S = 0.15
 
 
 def ffprobe_duration(path: Path) -> float:
@@ -135,12 +142,66 @@ def _segment_rows(
     return rows
 
 
+def question_beat(script: dict) -> tuple[int, int] | None:
+    """(segment, beat) of the question the video pauses after: the first predict line with a line after it in its
+    segment (the answer), or None when the script has none."""
+    for i, seg in enumerate(script["segments"]):
+        beats = seg.get("beats") or []
+        for j, beat in enumerate(beats[:-1]):
+            if beat.get("step") == QUESTION_STEP:
+                return i, j
+    return None
+
+
 def checkpoint_segment_index(script: dict) -> int:
-    """The segment the checkpoint follows: the last deliver segment. Known from the script alone."""
+    """The segment the checkpoint is in: the question's (question_beat), else the last deliver segment. Known from
+    the script alone."""
+    if (q := question_beat(script)) is not None:
+        return q[0]
+    return last_deliver(script)
+
+
+def checkpoint_position(script: dict) -> dict:
+    """Where the checkpoint is, from the script alone (for the question writer, before the voices): its segment and
+    the question's beat (None under the earlier rule)."""
+    q = question_beat(script)
+    return {"segment_idx": q[0], "beat_idx": q[1]} if q else {"segment_idx": last_deliver(script), "beat_idx": None}
+
+
+def last_deliver(script: dict) -> int:
+    """The earlier rule's segment: the last deliver segment."""
     deliver = [i for i, s in enumerate(script["segments"]) if s["phase"] == CHECKPOINT_PHASE]
     if not deliver:
         raise ValueError(f"{script.get('ku_id')}: no deliver segment to place the checkpoint after")
     return deliver[-1]
+
+
+def question_end(beat_durations: list[float], beat_words: list[list[dict]], j: int) -> float:
+    """Seconds from its segment's start to just after beat j's last word: where the video pauses. Without word
+    timings, the beat's end less the silence after a question (tts.QUESTION_GAP_SECONDS)."""
+    from animation_agent.tts import QUESTION_GAP_SECONDS
+
+    start = sum(beat_durations[:j])
+    words = beat_words[j] if j < len(beat_words) else []
+    if words:
+        spoken = max(w["end"] for w in words)
+    else:
+        spoken = max(0.0, beat_durations[j] - QUESTION_GAP_SECONDS)
+    # never past the beat itself: the next one is the answer
+    return start + min(spoken + QUESTION_PAUSE_AFTER_S, beat_durations[j] - 0.05)
+
+
+def checkpoint_times(script: dict, spans: list[SegmentSpan], audio: list[dict]) -> dict:
+    """Where the video pauses for its quiz question (t), where "Rewatch this part" seeks (rewatch_from), the
+    segment, and the question's beat (None under the earlier rule)."""
+    q = question_beat(script)
+    if q is not None and len(audio[q[0]].get("beat_durations") or []) == len(script["segments"][q[0]]["beats"]):
+        i, j = q
+        a = audio[i]
+        t = spans[i].start + question_end(a["beat_durations"], a.get("beat_words") or [], j)
+        return {"t": round(t, 3), "rewatch_from": spans[i].start, "segment_idx": i, "beat_idx": j}
+    last = last_deliver(script)
+    return {"t": spans[last].end, "rewatch_from": spans[last].start, "segment_idx": last, "beat_idx": None}
 
 
 def source_slide_numbers(script: dict) -> list[int]:
@@ -165,10 +226,8 @@ def build_ui_manifest(ku_dir: Path) -> dict:
         SegmentSpan(phase=seg["phase"], start=round(a["srt_start"], 3), end=round(a["srt_end"], 3))
         for seg, a in zip(segments_raw, audio)
     ]
-    deliver = [i for i, s in enumerate(spans) if s.phase == CHECKPOINT_PHASE]
-    if not deliver:
+    if not any(s.phase == CHECKPOINT_PHASE for s in spans):
         raise ValueError(f"{ku_dir.name}: no deliver segment to place the checkpoint after")
-    last = deliver[-1]
 
     dialogue = script.get("style") == "dialogue"
     names = None
@@ -194,11 +253,7 @@ def build_ui_manifest(ku_dir: Path) -> dict:
         "title": script["title"],
         "duration_s": round(ffprobe_duration(video), 2),
         "segments": [s.model_dump() for s in spans],
-        "checkpoint_times": {
-            "t": spans[last].end,
-            "rewatch_from": spans[last].start,
-            "segment_idx": last,
-        },
+        "checkpoint_times": checkpoint_times(script, spans, audio),
         "transcript": [r.model_dump() for r in transcript],
         "captions_burned_in": dialogue,
         "source_slides": slides,
