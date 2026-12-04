@@ -46,7 +46,8 @@
     "media": "node scripts/serve-media.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "eas-build-post-install": "node ../../packages/core/scripts/ensure-fixtures.mjs && node ../../packages/core/scripts/sync-consent.mjs"
   },
   "private": true
 }
