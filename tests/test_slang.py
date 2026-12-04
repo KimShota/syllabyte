@@ -234,8 +234,10 @@ def test_a_cheer_on_the_wrong_idea_or_a_corrected_line_is_taken_out():
     script = storyboard.assemble(example_board(plan), plan, KU)
     wrong = script.segments[1].beats[1]  # the wrong idea (the predicted approach)
     wrong.narration = "Just one: we jump straight to seven. That tracks."
-    k = next(i for i, b in enumerate(plan[3].beats) if b.move == "result")
-    result, after = script.segments[3].beats[k], script.segments[3].beats[k + 1]
+    # a peer's step that the explainer's next line corrects ("Not quite")
+    s, k = next((s, i) for s, sp in enumerate(plan) for i, b in enumerate(sp.beats[:-1])
+                if b.speaker == "peer" and b.step == "build" and sp.beats[i + 1].speaker == "explainer")
+    result, after = script.segments[s].beats[k], script.segments[s].beats[k + 1]
     result.narration = "It takes four checks. It clicked."
     after.narration = "Not quite: it takes five, one per cell up to seven."
     log = storyboard.fix_slang(script, plan)

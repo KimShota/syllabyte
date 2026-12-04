@@ -42,7 +42,7 @@ MOVES = {
     "hook": "the peer's puzzled opening question",
     "commit": "the peer stating a guess with confidence (the wrong idea)",
     "followup": "the peer's next question, after hearing an explanation",
-    "result": "the peer giving the result, or getting it",
+    "result": "a result given (the explainer answering the peer's question) or got",
     "surprise": "the peer reacting to an answer that isn't what they expected",
 }
 

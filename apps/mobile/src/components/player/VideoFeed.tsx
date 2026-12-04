@@ -3,6 +3,7 @@ import { setStatusBarHidden, setStatusBarStyle } from "expo-status-bar";
 import { AppState, FlatList, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { api } from "@syllabyte/core/api/client";
+import { misconceptionClips } from "@syllabyte/core/api/misconception";
 import type { LearningContext, LearningPrompt, PromptAction } from "@syllabyte/core/learning";
 import { DRIFT_POLICY } from "@syllabyte/core/logic/engagementDrift";
 import { uid } from "@syllabyte/core/util";
@@ -38,13 +39,14 @@ const KEEP_OPEN_MS = 60_000;
 const CLIP_POLL_MS = 10_000;
 /** A clip put off with "Later" is offered again at the next move to another video, this many times in a feed visit. */
 const CLIP_REOFFERS = 1;
-/** Until a student has swiped the feed by hand, the end of a video lifts the page this far to show the next one below. */
+/** Until a student has swiped the feed by hand, the end of a video drops the page this far to show the next one above. */
 const NUDGE_PX = 110;
 
 /**
- * A vertical swipe feed of full-screen videos: one page at a time, and only the page on screen plays. Speed
- * carries from page to page; a quick check waiting for its answer stops the swiping. `end`, if given, is one more page
- * after the last video.
+ * A vertical swipe feed of full-screen videos: one page at a time, and only the page on screen plays. Like the roadmaps,
+ * it climbs: the next video is above, reached by swiping down (an inverted list, so indexes and offsets still count
+ * forward in teaching order). Speed carries from page to page; a quick check waiting for its answer stops the swiping.
+ * `end`, if given, is one more page after the last video.
  *
  * It is also where the app decides, by itself, when to offer support (plan/engagement-feedback-implementation-plan.md,
  * "Automatic feedback"). One learning session per visit to the feed ties its playback, answers and prompts together. At
@@ -143,7 +145,7 @@ export function VideoFeed({ kus, startIndex, end, savedClips }: { kus: readonly 
 
   // Misconception clips: ask every few seconds while the feed is open and in front
   useEffect(() => {
-    if (!(focused && foreground) || savedClips) return;
+    if (!(focused && foreground) || savedClips || !misconceptionClips.on) return;
     let alive = true;
     const poll = () => {
       api.getMisconceptionClips(current.current).then((list) => { if (alive) setClips(list); }, () => {});
@@ -260,7 +262,7 @@ export function VideoFeed({ kus, startIndex, end, savedClips }: { kus: readonly 
   }
 
   // The feed scrolls, which pilot students did not see (P5): at the end of a video the page says so (PlayerPage), and
-  // until the student has swiped by hand, the feed also lifts once a visit to show the next page peeking up.
+  // until the student has swiped by hand, the feed also drops once a visit to show the next page peeking down from above.
   const nudged = useRef(false);
   const nudgeTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => () => nudgeTimers.current.forEach(clearTimeout), []);
@@ -297,6 +299,7 @@ export function VideoFeed({ kus, startIndex, end, savedClips }: { kus: readonly 
           ref={list}
           data={items}
           keyExtractor={feedKey}
+          inverted
           pagingEnabled
           scrollEnabled={!blocked && !prompt && !clip}
           snapToInterval={height}

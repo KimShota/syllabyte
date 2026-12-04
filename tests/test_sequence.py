@@ -66,6 +66,10 @@ def test_every_sequence_opens_with_its_goal_and_ends_on_a_check(level, ku):
         wrong = [b for sp in plan for b in sp.beats if b.misconception]
         assert len(wrong) == int(seq.refute) and all(b.speaker == "peer" for b in wrong)
         assert sum(b.step == "predict" for sp in plan for b in sp.beats) == 1  # the one pause for the viewer
+        # the pause is the peer's question, answered by the explainer's very next line, which shows the answer
+        sp, k = next((sp, k) for sp in plan for k, b in enumerate(sp.beats) if b.step == "predict")
+        assert sp.phase == "deliver" and sp.beats[k].speaker == "peer" and k + 1 < len(sp.beats)
+        assert (sp.beats[k + 1].speaker, sp.beats[k + 1].step) == ("explainer", "build")
         assert 150 <= sum(b.words[0] + b.words[1] for sp in plan for b in sp.beats) / 2 <= 230  # ~2 minutes
 
 

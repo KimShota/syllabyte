@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { api } from "@syllabyte/core/api/client";
+import { misconceptionClips } from "@syllabyte/core/api/misconception";
 import type { MisconceptionVideoView } from "@syllabyte/core/types";
 import { COURSE, useCourseVersion } from "@/data/course";
 
@@ -21,6 +22,7 @@ export function useLectureMisconceptionVideos(courseId: string, lectureN: number
     );
   }, [key, lectureN, activeCourseId, courseId]);
   useFocusEffect(useCallback(() => {
+    if (!misconceptionClips.on) return;
     focused.current = true;
     load();
     const timer = setInterval(load, 10_000);

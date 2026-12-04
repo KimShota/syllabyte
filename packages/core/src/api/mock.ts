@@ -1,5 +1,5 @@
 import { learningApi, validateLearningContext } from "./learning";
-import { misconceptionApi, requestMisconceptionClip, wantsMisconceptionClip } from "./misconception";
+import { misconceptionApi, misconceptionClips, requestMisconceptionClip, wantsMisconceptionClip } from "./misconception";
 import { INSTRUMENTS_VERSION } from "../content/instruments";
 import { REPORT_CATEGORIES, REPORT_NOTE_MAX, REPORT_TARGETS, reportNeedsNote } from "../content/reports";
 import { track } from "../events";
@@ -932,7 +932,7 @@ export const mockApi: Api = {
     const response = addResponse(item, a.choice, { confidence: a.confidence, hintUsed: a.hintUsed, latencyMs: a.latencyMs });
     mutate(() => { response.attempt_id = a.attemptId; response.learning_session_id = a.learning?.sessionId; response.video_id = video.id; });
     // wrong while certain: a misconception, so a clip that addresses it is made (plan: "Misconception clips")
-    if (wantsMisconceptionClip({ correct, confidence: a.confidence, hintUsed: a.hintUsed })) {
+    if (misconceptionClips.on && wantsMisconceptionClip({ correct, confidence: a.confidence, hintUsed: a.hintUsed })) {
       requestMisconceptionClip({ videoId: video.id, itemId: item.id, choice: a.choice, sessionId: a.learning?.sessionId ?? null });
     }
     const queued = correct && a.confidence === "guess";

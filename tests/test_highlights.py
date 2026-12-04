@@ -58,10 +58,10 @@ def test_lines_that_correct_themselves_are_marked_for_the_line_call(monkeypatch)
     assert not storyboard.self_corrects("Wait, so what happens if the middle is the target?")
     plan = storyboard.skeleton(2)
     board = example_board(plan)
-    board.deliver_2.b4_explainer_predict.narration = "Pause: how many checks... I mean, how many to the end?"
+    board.deliver_2.b4_peer_predict.narration = "So how many checks... I mean, how many to the end?"
     sent = []
-    fixes = [storyboard._LineFix(segment_index=3, beat=4, line="Pause: how many checks, wait, I mean to the end?"),
-             storyboard._LineFix(segment_index=3, beat=4, line="Pause: how many checks to reach the last cell?")]
+    fixes = [storyboard._LineFix(segment_index=3, beat=4, line="So how many checks, wait, I mean to the end?"),
+             storyboard._LineFix(segment_index=3, beat=4, line="So how many checks to reach the last cell?")]
 
     def fake(**kw):
         sent.append(kw["content"][0]["text"])
@@ -70,7 +70,7 @@ def test_lines_that_correct_themselves_are_marked_for_the_line_call(monkeypatch)
     monkeypatch.setattr(storyboard, "structured", fake)
     out = storyboard.match_lines(storyboard.assemble(board, plan, KU), ku_id="ku-x")
     assert "(corrects itself: rewrite it)" in sent[0]
-    assert out.segments[3].beats[3].narration == "Pause: how many checks to reach the last cell?"
+    assert out.segments[3].beats[3].narration == "So how many checks to reach the last cell?"
 
 
 def test_two_steps_in_one_line_are_counted():

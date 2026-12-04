@@ -8,8 +8,8 @@ import { findLecture, lectureFeed } from "@/data/selectors";
 import { usePrecheck } from "@/state/progress";
 
 /**
- * The immersive player as a vertical swipe feed: one full-screen video at a time, swiping up for the
- * next KU of the same lecture that has a video. Only the page on screen plays.
+ * The immersive player as a vertical swipe feed: one full-screen video at a time, swiping down for the next KU of
+ * the same lecture that has a video (the feed climbs, like the roadmap). Only the page on screen plays.
  */
 export default function Player() {
   const { kuId } = useLocalSearchParams<{ kuId: string }>();

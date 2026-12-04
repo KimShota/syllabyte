@@ -187,6 +187,16 @@ def validate_dialogue(script: DialogueScript, refute: bool | None = None, tone: 
         problems.append(f"the deliver segments need exactly one \"predict\" line, found {len(predicts)}")
     elif predicts[0][1] == len(predicts[0][2].beats):
         problems.append(f"{predicts[0][0]}: the predict line must come before the beat that shows the answer")
+    else:
+        # the video pauses right after it for the viewer to answer it (the checkpoint: animation_agent/ui_manifest.py)
+        name, j, seg = predicts[0]
+        ask, reply = seg.beats[j - 1], seg.beats[j]
+        if ask.speaker != "peer":
+            problems.append(f"{name} beat {j}: the predict line is the peer's question (speaker \"peer\")")
+        if not ask.narration.rstrip().rstrip('"\u201d\'').endswith("?"):
+            problems.append(f"{name} beat {j}: the predict line is a question: end it with a question mark")
+        if reply.speaker != "explainer":
+            problems.append(f"{name} beat {j + 1}: the explainer answers the peer's predict question here")
     if any(b.step == "predict" for seg in (prepare, initiate, end) for b in seg.beats):
         problems.append("predict lines belong in the deliver segments")
 

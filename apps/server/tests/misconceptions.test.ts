@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { misconceptionClips } from "@syllabyte/core/api/misconception";
 import { work } from "./fakeWorker";
 import { annNeedingVideos, multipart, student, type Server } from "./scenarios";
 
@@ -22,7 +23,19 @@ async function annMistaken() {
   return { ...ctx, card, item, wrong, learning, key: `${item.id}|${wrong}`, s, ann, annId, courseId };
 }
 
+describe("with misconception clips switched off (the default since 2026-12-03)", () => {
+  it("a wrong + Certain answer records no request and no worker gets a clip job", async () => {
+    const { s, courseId, key, ann, learning } = await annMistaken();
+    expect(s.db.prepare("SELECT 1 FROM misconception_requests WHERE course_id = ? AND clip_key = ?").get(courseId, key)).toBeUndefined();
+    expect(await claim(s, ["misconception"])).toBeNull();
+    expect(await ann.rpc("getMisconceptionClips", learning)).toEqual([]);
+  });
+});
+
 describe("a misconception clip", () => {
+  beforeEach(() => { misconceptionClips.on = true; });
+  afterEach(() => { misconceptionClips.on = false; });
+
   it("is requested by a wrong + Certain answer, with the question as the student saw it", async () => {
     const { s, courseId, key, item, wrong, card } = await annMistaken();
     const row = s.db.prepare("SELECT ku_id, level, brief_json, status FROM misconception_requests WHERE course_id = ? AND clip_key = ?").get(courseId, key) as any;
