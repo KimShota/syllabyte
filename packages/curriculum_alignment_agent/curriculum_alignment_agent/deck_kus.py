@@ -15,7 +15,9 @@ from pydantic import BaseModel, Field
 from syllabyte_common.llm import DEFAULT_MODEL, pdf_block, structured, text_block
 from syllabyte_common.models import KnowledgeUnit, RunManifest, SlideDeck
 
-from curriculum_alignment_agent.ku_extractor import SYSTEM_PROMPT, _deck_as_text
+from curriculum_alignment_agent.ku_extractor import (
+    LEGACY_SYSTEM_PROMPT, SYSTEM_PROMPT, _deck_as_text, lecture_plan_on,
+)
 
 
 class UploadKU(KnowledgeUnit):
@@ -41,8 +43,8 @@ class EarlierKu(BaseModel):
 _SAME_DECK_RULE = """  - Lists prerequisites as OTHER Knowledge Unit ids from this same deck, \
 if any (use ids you invent consistently, e.g. "ku-big-o-definition")."""
 assert _SAME_DECK_RULE in SYSTEM_PROMPT, "ku_extractor.SYSTEM_PROMPT changed; update the prerequisite rule here"
-UPLOAD_SYSTEM = SYSTEM_PROMPT.replace(
-    _SAME_DECK_RULE,
+assert _SAME_DECK_RULE in LEGACY_SYSTEM_PROMPT, "ku_extractor.LEGACY_SYSTEM_PROMPT changed; update the rule here"
+_UPLOAD_RULE = (
     """  - Lists prerequisites: ids of OTHER Knowledge Units it directly builds on, either from this deck (ids you \
 invent consistently, e.g. "ku-big-o-definition") or from the earlier lectures' units listed in the request (use \
 their ids exactly). Only direct prerequisites a student must know first, not everything related.
@@ -56,8 +58,10 @@ and edge cases; ask whether a known theorem contradicts it). Where one is false,
 summary with the standard correct statement, in the slides' own notation and at their level, without mentioning \
 the slip, and put in `correction` what the slides say and what holds instead, in one to three sentences. Leave \
 `correction` empty when the slides are right: a loose or informal statement is not a slip, and a choice of \
-convention is not one either.""",
+convention is not one either."""
 )
+UPLOAD_SYSTEM = SYSTEM_PROMPT.replace(_SAME_DECK_RULE, _UPLOAD_RULE)
+LEGACY_UPLOAD_SYSTEM = LEGACY_SYSTEM_PROMPT.replace(_SAME_DECK_RULE, _UPLOAD_RULE)
 
 
 def _earlier_text(earlier: list[EarlierKu]) -> str:
@@ -93,24 +97,29 @@ def extract_deck_kus(
         content = [pdf_block(deck.source_path), text_block(context)]
     else:
         content = [text_block(context + "\n\n" + _deck_as_text(deck))]
+    planned = lecture_plan_on()  # SYLLABYTE_LECTURE_PLAN=off: the extraction as it was, no lecture plan
+    upload_system = UPLOAD_SYSTEM if planned else LEGACY_UPLOAD_SYSTEM
     out = structured(
-        schema=UploadKUList, content=content, system=UPLOAD_SYSTEM, stage="extract_kus", model=model,
+        schema=UploadKUList, content=content, system=upload_system, stage="extract_kus", model=model,
         max_tokens=32000, manifest=manifest,
     )
     if why := degenerate(out.knowledge_units, deck):
         # once in ten QuickSort runs the call returned one unit with no slides (runs/lecture-plan, 2026-12-03)
         print(f"[extract_kus] {deck.name}: {why}; asking once more", file=sys.stderr, flush=True)
         again = structured(
-            schema=UploadKUList, content=content, system=UPLOAD_SYSTEM, stage="extract_kus_retry", model=model,
+            schema=UploadKUList, content=content, system=upload_system, stage="extract_kus_retry", model=model,
             max_tokens=32000, manifest=manifest,
         )
         if not degenerate(again.knowledge_units, deck) or len(again.knowledge_units) > len(out.knowledge_units):
             out = again
     kus = check_kus(out.knowledge_units, deck, manifest=manifest)
-    kus, record = plan_lecture(
-        kus, deck, course_name=course_name, syllabus_text=syllabus_text, lecture_n=lecture_n,
-        lecture_title=lecture_title, earlier=earlier, model=model, manifest=manifest,
-    )
+    if planned:
+        kus, record = plan_lecture(
+            kus, deck, course_name=course_name, syllabus_text=syllabus_text, lecture_n=lecture_n,
+            lecture_title=lecture_title, earlier=earlier, model=model, manifest=manifest,
+        )
+    else:
+        record = {"applied": False, "off": True, "flags": []}
     # a unit the plan added for an essential no candidate taught has not been checked for the slides' slips
     if new := set(new_unit_ids(record)):
         checked = {k.id: k for k in check_kus([k for k in kus if k.id in new], deck, manifest=manifest)}

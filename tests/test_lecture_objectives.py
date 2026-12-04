@@ -406,3 +406,62 @@ def test_the_video_brief_says_what_reaching_the_objective_takes_for_each_unit_ty
         assert "answers the viewer's pause gives the result itself" in p
         assert "never re-derive or re-explain it" in p
     assert "reaching the objective" not in build_script_prompt(OLD, "S")
+
+
+# --------------------------------------------------------------------------
+# SYLLABYTE_LECTURE_PLAN=off: the extraction as it was before the lecture plan
+# --------------------------------------------------------------------------
+
+
+def run_extraction(monkeypatch, env: str | None):
+    from curriculum_alignment_agent import deck_kus
+
+    if env is None:
+        monkeypatch.delenv("SYLLABYTE_LECTURE_PLAN", raising=False)
+    else:
+        monkeypatch.setenv("SYLLABYTE_LECTURE_PLAN", env)
+    systems: list[str] = []
+
+    def extract(**kw):
+        systems.append(kw["system"])
+        return UploadKUList(knowledge_units=[cand("ku-a", [1]), cand("ku-b", [2], ["ku-a"])])
+
+    monkeypatch.setattr(deck_kus, "structured", extract)
+    monkeypatch.setattr(deck_kus, "check_kus", lambda kus, deck, **kw: kus)
+    planned: list[int] = []
+    monkeypatch.setattr(lecture_plan, "plan_lecture", lambda c, *a, **kw: planned.append(1) or (c, {"applied": True, "flags": []}))
+    record: dict = {}
+    out = deck_kus.extract_deck_kus(course_name="C", syllabus_text="S", lecture_n=1, lecture_title="L", deck=DECK4,
+                                    earlier=[], taken_ids=set(), plan_record=record)
+    return systems, planned, out, record
+
+
+def test_by_default_uploads_use_the_new_prompt_and_the_plan_step(monkeypatch):
+    systems, planned, _, record = run_extraction(monkeypatch, None)
+    assert systems == [UPLOAD_SYSTEM] and planned == [1] and record["applied"] is True
+
+
+def test_switched_off_uploads_use_the_old_prompt_and_skip_the_plan_step(monkeypatch):
+    from curriculum_alignment_agent.deck_kus import LEGACY_UPLOAD_SYSTEM
+
+    for off in ("off", "OFF", "0", "false", "no"):
+        systems, planned, out, record = run_extraction(monkeypatch, off)
+        assert systems == [LEGACY_UPLOAD_SYSTEM] and planned == []
+        assert record == {"applied": False, "off": True, "flags": []}
+        assert [k.id for k in out] == ["ku-a", "ku-b"] and all(k.objective == "" for k in out)
+    assert "60-90 second" in LEGACY_UPLOAD_SYSTEM and "split it into multiple narrower KUs" in LEGACY_UPLOAD_SYSTEM
+    assert "short_title" in LEGACY_UPLOAD_SYSTEM and "correction" in LEGACY_UPLOAD_SYSTEM  # the upload additions stay
+    assert "objective" not in LEGACY_UPLOAD_SYSTEM
+
+
+def test_the_command_line_extraction_follows_the_switch(monkeypatch):
+    from curriculum_alignment_agent import ku_extractor
+
+    monkeypatch.setenv("SYLLABYTE_LECTURE_PLAN", "off")
+    assert ku_extractor.system_prompt() == ku_extractor.LEGACY_SYSTEM_PROMPT
+    monkeypatch.delenv("SYLLABYTE_LECTURE_PLAN")
+    assert ku_extractor.system_prompt() == ku_extractor.SYSTEM_PROMPT
+
+
+def test_switched_off_a_unit_gets_todays_briefs_because_it_has_no_objective_fields():
+    assert scope_lines(uku("ku-a"), "video") == "" and build_script_prompt(uku("ku-a"), "S").count("objective") == 0

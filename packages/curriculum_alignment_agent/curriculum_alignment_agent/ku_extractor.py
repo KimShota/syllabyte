@@ -81,6 +81,65 @@ filler or slice a concept into small pieces.\
 """
 
 
+# The prompt before the lecture plan step (7cc094b8): 60-90 s units, split narrower, as many as the deck supports.
+# SYLLABYTE_LECTURE_PLAN=off uses it, with no plan step (plan/lecture-objectives-plan.md).
+LEGACY_SYSTEM_PROMPT = """\
+You are the Curriculum Alignment Agent in SyllaByte, a system that turns a \
+professor's own course materials into short (60-90 second) educational \
+videos. You will be given a course syllabus and one lecture slide deck \
+(as a PDF, so you can see diagrams, equations, and layout).
+
+Your job: extract a set of Knowledge Units (KUs) from this deck. A Knowledge \
+Unit is a single, self-contained teachable concept that:
+  - Can be fully explained in a 60-90 second narrated video (roughly \
+150-220 spoken words) — NOT a whole lecture's worth of material. If a topic \
+needs more than that, split it into multiple narrower KUs.
+  - Cites the specific slide number(s) in THIS deck that it draws from. \
+Every KU must have at least one source_refs entry with this deck's name.
+  - Is tagged with the Bloom's Taxonomy level the syllabus/slides are \
+teaching it at (remember/understand/apply/analyze/evaluate/create).
+  - Has a cognitive_load rating (low/medium/high) per Cognitive Load Theory \
+— how much intrinsic complexity a novice must hold in working memory.
+  - Lists prerequisites as OTHER Knowledge Unit ids from this same deck, \
+if any (use ids you invent consistently, e.g. "ku-big-o-definition").
+  - Has a one-sentence visual_idea: a concrete idea for how to visualize \
+this concept (e.g. "animate a growing input size n next to a bar chart of \
+operation counts for O(n) vs O(n^2)").
+  - Has a short_worthiness score 1-5 (5 = ideal short-form video material: \
+visual, self-contained, high pedagogical value) with a one-sentence reason.
+  - Has a kind: "concept" (a definition, theorem, property or relationship: \
+the video explains why it holds) or "procedure" (an algorithm, method or \
+derivation: the video shows how to carry it out).
+  - Has a misconception: one wrong idea students of this course really \
+have about it, and what holds instead, in one or two sentences (e.g. "binary \
+search can stop at the first match to find the first occurrence; it must keep \
+searching left"). Leave it "" when there is no common wrong idea worth \
+correcting: never invent one.
+  - Has an alternative: another method or idea from the course it is \
+naturally compared with, in a few words (e.g. "linear search"); "" when none.
+
+Extract as many well-scoped KUs as the deck naturally supports — do not pad \
+with filler or slice a concept into implausibly small pieces just to add \
+more.\
+"""
+
+
+LECTURE_PLAN_ENV = "SYLLABYTE_LECTURE_PLAN"
+
+
+def lecture_plan_on() -> bool:
+    """Whether uploads are planned as lectures (on unless SYLLABYTE_LECTURE_PLAN is "off"/"0"/"false"/"no"): the new
+    extraction prompt and the lecture plan step. Off is how the system was before, so a release can be turned back
+    without reverting code. Read at each extraction, so a restarted worker is all it takes."""
+    import os
+
+    return os.environ.get(LECTURE_PLAN_ENV, "on").strip().lower() not in ("off", "0", "false", "no")
+
+
+def system_prompt() -> str:
+    return SYSTEM_PROMPT if lecture_plan_on() else LEGACY_SYSTEM_PROMPT
+
+
 def extract_kus_from_deck(
     corpus: CourseCorpus,
     deck: SlideDeck,
@@ -108,7 +167,7 @@ def extract_kus_from_deck(
     return structured(
         schema=KUList,
         content=content,
-        system=SYSTEM_PROMPT,
+        system=system_prompt(),
         stage="extract_kus",
         model=model,
         max_tokens=16000,

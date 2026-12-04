@@ -132,6 +132,14 @@ objective". The CLI path (`extract_kus_from_deck`) gets the same text, so benchm
 - Later, not in the first build: skip the prerequisite recap when the previous unit in the lecture's order is that
   prerequisite (videos are shared by level and emphasis, so this uses the lecture's unit order, not a student's feed).
 
+### Switch: SYLLABYTE_LECTURE_PLAN
+On by default. `off` (also `0`, `false`, `no`) makes upload extraction use the pre-plan prompt
+(`ku_extractor.LEGACY_SYSTEM_PROMPT`, identical to 7cc094b8) and skips `plan_lecture`; units then have no objective
+fields, so every brief is today's. Read at each extraction: set it in the worker's environment and restart the
+worker. Not covered by the switch: the extraction retry for a degenerate answer (a fix), and units already stored
+(they keep what they have). Like SYLLABYTE_BEATS and SYLLABYTE_PICTURES, it is how a release is turned back without
+reverting code.
+
 ### L6. What does not change
 - Existing courses: their KUs, ids, banks, levels and videos stay. Only lectures uploaded after this ships are planned.
   Pilot data dirs are never re-extracted (DO NOT TOUCH).
