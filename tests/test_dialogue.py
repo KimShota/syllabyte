@@ -134,7 +134,7 @@ def test_exactly_one_predict_line_before_its_answer():
     "Not a solution: four is more than three, so six sits outside the band.",
     "Yes: it tends to e to the t squared over two, since one plus x over n to the n tends to e to the x.",
     "Sixty-four: sixteen times four, since eight is four doubled.",
-    "It shrinks to zero, which means the sample mean settles at mu.",
+    "It shrinks to zero, since sigma and epsilon stay fixed while n grows.",
     "Plot twist: it goes to zero, because n grows while sigma and epsilon stay fixed.",
     "It tends to N zero, one, because the centered mean now has spread one. Seeing that hits different.",
 ])
@@ -150,6 +150,10 @@ def test_an_answer_with_its_reason(line):
     "Two.",
     # runs/lecture-plan/prob-ch9/videos-L2-checkpoint: a casual phrase before a colon, then a consequence
     "Plot twist: it goes to zero. So the sample mean converges to mu in probability.",
+    # videos-L2-checkpoint2: "so" brings in what follows from the answer, not why it holds
+    "Plot twist: it goes to zero, so the sample mean converges to mu in probability.",
+    "It shrinks to zero, which means the sample mean settles at mu.",
+    "Two, therefore the sum is even.",
 ])
 def test_an_answer_without_its_reason(line):
     assert not gives_reason(line)

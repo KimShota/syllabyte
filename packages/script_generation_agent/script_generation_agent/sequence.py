@@ -68,7 +68,8 @@ def answers(does: str) -> Slot:
     """The line right after the peer's predict question: the explainer answers it, with the reason, and its picture
     shows the answer (plan/checkpoint-answers-plan.md)."""
     return Slot("explainer", "build", f"Answers the peer's question: {does} Says the answer outright, then why it "
-                                      "holds (\"..., because ...\", \"..., so ...\", or \"answer: how it follows\"): "
+                                      "holds (\"..., because ...\", \"..., since ...\", or \"answer: how it follows\"; \"so ...\" "
+                                      "is what follows from it, not why): "
                                       "the viewer who answered it in the pause checks their answer and their reason.",
                 move="result")
 LAST_BUILD = "Completes the idea: states the key fact the picture now shows."

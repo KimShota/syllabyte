@@ -18,9 +18,11 @@
 ## What changed
 
 - **The answer after the pause** (`sequence.answers`) asks for the answer outright, then why it holds ("..., because
-  ...", "..., so ...", or "answer: how it follows"). `validate_dialogue` checks it (`script_writer.gives_reason`: a
-  reason word, or the answer, a colon, and how it follows; "Exactly:" alone and a line-opening "So" don't count) and
-  sends a line without a reason back to the writer. The worked examples already did this. The line keeps its word
+  ...", "..., since ...", or "answer: how it follows"). `validate_dialogue` checks it (`script_writer.gives_reason`: a
+  word that brings in a reason, such as because, since, given that, due to, comes from; or the answer, a colon, and
+  how it follows) and sends a line without a reason back to the writer. "So", "therefore", "thus", "hence" and "which
+  means" bring in what follows FROM the answer, so they don't count, and neither do "Exactly:" alone or a casual
+  phrase. 11 of the 14 worked examples already did this; 3 that used "so" were reworded. The line keeps its word
   range, so videos don't get longer.
 - **No question left hanging.** A line ending in a question mark must be followed by the other character (answering,
   or turning it back with a question of their own), and the video never ends on a question.
@@ -43,6 +45,9 @@ Two Ch9 videos at Level 2, casual: `runs/lecture-plan/prob-ch9/videos-L2-checkpo
   version of the check: the casual phrase made it look like "answer: how it follows", and the "So" sentence is what
   follows from the answer, not why it holds. The check now takes casual phrases out first and does not count a
   sentence opening with "So"; that line would now be sent back.
+- Remade weak law (`videos-L2-checkpoint2`, $0.25): "Plot twist: it goes to zero, so the sample mean converges to mu in
+  probability." passed again, through "so". The check now counts only words that bring in a reason (because, since,
+  ...), not ones that bring in a consequence (so, therefore, thus, hence, which means).
 - Every question in both videos was answered by the other character; no line told the viewer to pause.
 - The check finds a reason word, not a good reason: whether the reason is right and enough is the critic's job (its
   rubric now marks an answer with no reason down).

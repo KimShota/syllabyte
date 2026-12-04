@@ -141,16 +141,18 @@ NO_SLANG_STEPS = ("objective", "check")
 # (plan/checkpoint-answers-plan.md): a reason word, or the answer, a colon and how it follows ("Four: three to reach
 # A, plus one more to C."). A bare answer ("It tends to e to the t squared over two.") leaves the viewer who just
 # answered in the pause unable to check their reasoning.
-_REASON = re.compile(r"\b(?:because|since|so|which means|that means|this means|meaning|that's why|this is why|"
-                     r"which is why|therefore|thus|hence|follows|as a result|given that|thanks to)\b", re.I)
+# Only words that bring in a reason count: "so", "therefore", "thus" and "hence" bring in what follows FROM the answer
+# ("it goes to zero, so the sample mean converges": runs/lecture-plan/prob-ch9/videos-L2-checkpoint2), not why it holds.
+_REASON = re.compile(r"\b(?:because|since|given that|thanks to|due to|comes from|follows from|that's why|this is why|"
+                     r"which is why|is why)\b", re.I)
 _LEAD = re.compile(r"^\W*(?:and\s+)?so\b\W*", re.I)  # a line-opening "So, ..." links back; it gives no reason
 _INTERJECTIONS = {"yes", "yep", "no", "nope", "right", "exactly", "correct", "true", "sure", "well", "okay", "ok",
                   "look", "see", "wait", "now", "yeah", "close", "nice"}
 
 
 def gives_reason(line: str) -> bool:
-    """The line gives a reason, not just an answer: a reason word, or "answer: how it follows" (the part before the
-    colon is not just "Yes" or "Exactly"). A casual phrase ("Plot twist: it goes to zero.") is taken out first, and a
+    """The line gives a reason, not just an answer: a word that brings in a reason (_REASON), or "answer: how it
+    follows" (the part before the colon is not just "Yes" or "Exactly"). A casual phrase ("Plot twist: it goes to zero.") is taken out first, and a
     sentence opening with "So" is what follows from the answer, not why it holds (runs/lecture-plan/prob-ch9/
     videos-L2-checkpoint: "Plot twist: it goes to zero. So the sample mean converges to mu in probability.")."""
     text = line.replace("\u2019", "'")
@@ -241,7 +243,8 @@ def validate_dialogue(script: DialogueScript, refute: bool | None = None, tone: 
         elif not gives_reason(reply.narration):
             problems.append(f"{name} beat {j + 1}: the video pauses on the peer's question just before this line, so "
                             "it gives the answer AND why it holds: the answer, then the reason (\"..., because ...\", "
-                            "\"..., so ...\", or \"answer: how it follows\")")
+                            "\"..., since ...\", or \"answer: how it follows\"); \"so ...\" says what follows from "
+                            "the answer, not why it holds")
     if any(b.step == "predict" for seg in (prepare, initiate, end) for b in seg.beats):
         problems.append("predict lines belong in the deliver segments")
 
