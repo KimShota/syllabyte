@@ -66,6 +66,10 @@ without the screen simply never sends a tone (everyone casual).
 
 ## Not checked yet
 
-- No live video has been made in the academic tone (about $0.17 a video). The code paths are tested with stubbed
-  model calls: core 354, server 208, Python 1272, mobile 103 tests.
+- Live check 2026-12-04: two Probability Ch9 videos (weak law, Poisson approximation) made in the academic tone,
+  `runs/lecture-plan/prob-ch9/videos-L2-academic` (casual pair: `videos-L2-v3`). No listed phrase in either (casual
+  had 4 each); the wrong idea, its correction, the predict line and the check stayed; length 106 s and 124 s (casual
+  113 s and 123 s); critic scores the same within a point; $0.45. In the weak-law video the predict question ("what is
+  sigma squared?") is not answered and the peer then says "Your turn: ..." to the viewer: a script slip, not slang.
+- Stubbed tests: core 354, server 208, Python 1272, mobile 103.
 - The profile screen has not been seen on a phone.
