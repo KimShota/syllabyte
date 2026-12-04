@@ -1,3 +1,4 @@
+import type { CourseConfig } from "@syllabyte/core/types";
 import { createApp, type Deps } from "../src/app";
 import { Auth } from "../src/auth";
 import { Courses } from "../src/courses";
@@ -10,11 +11,11 @@ import { tmpdir } from "node:os";
 
 export const WORKER_TOKEN = "worker-test-token";
 
-export function makeServer(opts: { db?: Db; clock?: () => number; semesterStart?: number; caps?: Partial<Caps>; emailLinks?: Deps["emailLinks"] } = {}) {
+export function makeServer(opts: { db?: Db; clock?: () => number; semesterStart?: number; caps?: Partial<Caps>; emailLinks?: Deps["emailLinks"]; config?: Partial<CourseConfig> } = {}) {
   const db = opts.db ?? openDb(":memory:");
   const mailer = memoryMailer();
   const auth = new Auth(db, mailer, "test-secret", opts.clock);
-  const courses = new Courses(db);
+  const courses = new Courses(db, Date.now, opts.config);
   const uploads = new Uploads(db, courses, mkdtempSync(tmpdir() + "/syllabyte-files-"), { ...DEFAULT_CAPS, ...opts.caps }, opts.clock);
   const runner = new StateRunner(db, { semesterStart: opts.semesterStart, courseFor: (id) => courses.fixturesFor(id), courseIdOf: (id) => courses.courseOf(id),
     after: (id, state) => courses.recordNeeds(id, state),

@@ -171,3 +171,11 @@ From the mockup the user drew (2026-12-03), with changes:
 - 2026-12-03 (user, O1): ~120 s target for all three emphases, up to ~150 s when added instructional content
   genuinely needs it (D8).
 - The live check (build step 5) also checks length: the three videos' seconds and the critic's length verdicts.
+- 2026-12-04 (user): the picker can be switched off in case it proves unnecessary: server setting
+  `SYLLABYTE_EXPLANATION_EMPHASIS=off` (also `0`, `false`, `no`; read at server start, so restart it), carried as
+  `CourseConfig.explanation_emphasis = false`. Off: `emphasis_open` is false, so the app goes straight to the first
+  question (it already does this whenever the server says the picker is not open: no app build needed); a new choice is
+  refused ("switched off"); a check with no choice makes balanced videos, which are the pre-feature videos. Choices
+  already made are kept (shown on the lecture page and followed by their videos), and a researcher's override
+  (`POST /api/research/emphasis`) still works. Videos made in an emphasis stay. Turning it back on restores the picker for
+  checks not started.
