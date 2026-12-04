@@ -136,11 +136,12 @@ MAX_TURN_BEATS = 3
 NO_SLANG_STEPS = ("objective", "check")
 
 
-def validate_dialogue(script: DialogueScript, refute: bool | None = None) -> list[str]:
+def validate_dialogue(script: DialogueScript, refute: bool | None = None, tone: str = "casual") -> list[str]:
     """validate_script's checks plus the dialogue's tutoring-frame and slang rules
     (research_notes/dialogue-framework.md). Problems name segments and beats the way the prompt does. `refute`: the
     video's instructional sequence stages a wrong idea (True: one is required), stages none (False: none allowed),
-    or None (not checked either way)."""
+    or None (not checked either way). `tone`: casual needs 2 or more of the casual phrases, up to the cap; academic
+    (plan/dialogue-tone-plan.md) allows none."""
     problems = validate_script(script, min_words=DIALOGUE_MIN_WORDS, max_words=DIALOGUE_MAX_WORDS)
     if len(script.segments) != 5:
         return problems
@@ -211,6 +212,10 @@ def validate_dialogue(script: DialogueScript, refute: bool | None = None) -> lis
     slang = [(name, j, b, find_slang(b.narration)) for name, j, b in beats]
     used = sum(len(found) for *_, found in slang)
     cap = max_slang(len(beats))
+    if tone == "academic":
+        problems += [f"{name} beat {j} says {found[0]!r}: the academic tone takes no casual phrase or slang"
+                     for name, j, b, found in slang if found]
+        return problems
     if used > cap:
         problems.append(f"{used} slang phrases for {len(beats)} beats; use at most {cap}")
     if used < MIN_SLANG:

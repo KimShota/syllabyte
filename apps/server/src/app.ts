@@ -16,7 +16,7 @@ import { FIX } from "@syllabyte/core/fixtures";
 import { allReports, reportsCsv } from "./reports";
 import { NO_COURSE } from "./state";
 import { RPC_METHODS, StateRunner, callMethod, trackClientEvents, type ClientEvent } from "./runner";
-import { UploadError, type Uploads } from "./uploads";
+import { UploadError, parseVariant, type Uploads } from "./uploads";
 
 /** How long a link to an uploaded file works: long enough to open it, short enough that a shared link soon dies. */
 const FILE_LINK_MS = 5 * 60 * 1000;
@@ -411,15 +411,16 @@ export function createApp({ db, auth, runner, courses, uploads, workerToken, cor
   /**
    * A made video's file (video.mp4, poster.jpg, captions.vtt). Like the file links, the signature in the query is the
    * permission: the video player and the image view cannot send the app's token. The server signs these urls into the
-   * course it hands each student, for the one video (course, KU, level, emphasis) and no other. The level part is "2"
-   * for a balanced video (as before emphasis existed) or "2-formal" (plan/explanation-emphasis-plan.md D5).
+   * course it hands each student, for the one video (course, KU, level, emphasis, tone) and no other. The level part is
+   * "2" for a balanced casual video (as before either existed), "2-formal" (plan/explanation-emphasis-plan.md D5),
+   * "2-academic" or "2-formal-academic" (plan/dialogue-tone-plan.md): src/uploads.ts videoVariant.
    */
   app.get("/api/media/:course/:ku/:level/:name", (c) => {
     const { course, ku, level, name } = c.req.param();
     if (!auth.checkLink(`media:${course}/${ku}/L${level}`, c.req.query("e"), c.req.query("s"))) return c.json({ error: "This link has expired. Open the video again from the app." }, 403);
-    const [levelText, emphasis = "balanced"] = level.split("-");
-    if (emphasis === "balanced" && level.includes("-")) return c.json({ error: "No such file." }, 404);
-    const path = uploads.videoFile(course, ku, Number(levelText), name, emphasis as Emphasis);
+    const variant = parseVariant(level);
+    if (!variant) return c.json({ error: "No such file." }, 404);
+    const path = uploads.videoFile(course, ku, variant.level, name, variant.emphasis, variant.tone);
     if (!path) return c.json({ error: "No such file." }, 404);
     return serveFile(c, path, MEDIA_TYPES[extname(name).toLowerCase()] ?? "application/octet-stream");
   });

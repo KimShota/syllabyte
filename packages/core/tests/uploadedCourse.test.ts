@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { assembleCourse, type CourseInput, type DeckResult } from "../src/logic/assemble";
 import { dependentCounts, prelecturePlan } from "../src/logic/assessment";
-import { kuEmphasis, lastEmphasis, videoRequests } from "../src/logic/videoRequests";
+import { kuEmphasis, lastEmphasis, studentTone, videoRequests } from "../src/logic/videoRequests";
 import type { Fixtures, Item, QuestionNeed } from "../src/types";
 import { item } from "./helpers";
 
@@ -265,7 +265,7 @@ describe("an uploaded course through the API", () => {
     const first = (await api.getSitting("lecture-1")).current!.item;
     await api.answerSitting("lecture-1", first.id, first.correct_index, 1000);
     const early = want();
-    expect(early).toEqual([{ ku_id: first.ku_id, lecture_n: 1, level: store.getState().levels[first.ku_id!].level, emphasis: "balanced" }]);
+    expect(early).toEqual([{ ku_id: first.ku_id, lecture_n: 1, level: store.getState().levels[first.ku_id!].level, emphasis: "balanced", tone: "casual" }]);
     expect(store.getState().sittings["lecture-1"].finished_at).toBeNull();
 
     writeBanks(input, saved);
@@ -391,6 +391,47 @@ describe("an uploaded course through the API", () => {
       const st = store.getState();
       expect(videoRequests(course(one, 1).course, st.sittings, st.levels, st.made).map((r) => r.emphasis)).toEqual(["balanced", "balanced"]);
       expect(kuEmphasis(course(one, 1).course, st.sittings, "no-such-ku")).toBe("balanced");
+    });
+  });
+  describe("dialogue tone (plan/dialogue-tone-plan.md)", () => {
+    const one = { decks: [{ lecture_n: 1, result: deck("a", 2) }] };
+    const want = (fx: Fixtures) => {
+      const st = store.getState();
+      return videoRequests(fx.course, st.sittings, st.levels, st.made, studentTone(st.settings));
+    };
+
+    it("is casual until the student picks academic, which the next videos are asked for in", async () => {
+      fxMod.setFixtures(course(one, 1));
+      expect(studentTone(store.getState().settings)).toBe("casual");
+      await api.updateSettings({ dialogue_tone: "academic" });
+      expect(store.getState().settings.dialogue_tone).toBe("academic");
+      await answerAll("lecture-1", "right", one);
+      expect(want(course(one, 1)).map((r) => r.tone)).toEqual(["academic", "academic"]);
+      // without a tone, requests are casual (callers from before the tone existed)
+      const st = store.getState();
+      expect(videoRequests(course(one, 1).course, st.sittings, st.levels, st.made).map((r) => r.tone)).toEqual(["casual", "casual"]);
+    });
+
+    it("logs each change and refuses an unknown tone", async () => {
+      fxMod.setFixtures(course(one, 1));
+      await api.updateSettings({ dialogue_tone: "academic" });
+      await api.updateSettings({ dialogue_tone: "academic" }); // no change: not logged again
+      await api.updateSettings({ dialogue_tone: "casual" });
+      await expect(api.updateSettings({ dialogue_tone: "pirate" as never })).rejects.toThrow(/unknown tone/);
+      const chosen = store.getState().events.filter((e) => e.verb === "tone_chosen").map((e) => e.result);
+      expect(chosen).toEqual([{ tone: "academic", from: "casual" }, { tone: "casual", from: "academic" }]);
+    });
+
+    it("switched off: refuses a new choice, keeps one made earlier, and leaves other settings alone", async () => {
+      fxMod.setFixtures(course(one, 1));
+      await api.updateSettings({ dialogue_tone: "academic" });
+      const off = { ...one, config: { dialogue_tone: false } };
+      fxMod.setFixtures(course(off, 1));
+      await expect(api.updateSettings({ dialogue_tone: "casual" })).rejects.toThrow(/switched off/);
+      await api.updateSettings({ captions: false });
+      expect(store.getState().settings).toMatchObject({ dialogue_tone: "academic", captions: false });
+      await answerAll("lecture-1", "right", off);
+      expect(want(course(off, 1)).map((r) => r.tone)).toEqual(["academic", "academic"]);
     });
   });
 });

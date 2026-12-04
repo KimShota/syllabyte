@@ -115,6 +115,15 @@ def test_the_job_makes_the_video_in_the_emphasis_the_server_asks_for(job, tmp_pa
     assert calls[0]["emphasis"] == "balanced" and (tmp_path / "work" / "ku-bst-insert-L2" / "final.mp4").exists()
 
 
+def test_the_job_makes_the_video_in_the_tone_the_server_asks_for(job, tmp_path):
+    # plan/dialogue-tone-plan.md: casual (or none, from a server before the tone) is the call as it was
+    _, _, calls = job(payload={**PAYLOAD, "tone": "academic", "emphasis": "formal"})
+    assert calls[0]["tone"] == "academic" and calls[0]["emphasis"] == "formal"
+    assert (tmp_path / "work" / "ku-bst-insert-L2-formal-academic" / "final.mp4").exists()
+    _, _, calls = job(payload={**PAYLOAD, "tone": "casual"})
+    assert "tone" not in calls[0]
+
+
 def test_it_sends_the_three_files_the_server_keeps(job):
     _, sent, _ = job()
     assert set(sent) == {"video.mp4", "poster.jpg", "captions.vtt"}

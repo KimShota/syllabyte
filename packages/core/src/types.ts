@@ -138,6 +138,12 @@ export interface CourseConfig {
    * kept. The server sets it from SYLLABYTE_EXPLANATION_EMPHASIS.
    */
   explanation_emphasis?: boolean;
+  /**
+   * Whether a student picks how the videos' two characters talk (plan/dialogue-tone-plan.md): casual (the Gen-Z
+   * dialogue) or academic (no slang, no jokes). Absent or true: they do, on the profile screen. False: the setting is
+   * hidden and a new choice is refused; a choice already made is kept. The server sets it from SYLLABYTE_DIALOGUE_TONE.
+   */
+  dialogue_tone?: boolean;
 }
 
 /** A group of lectures; its questionnaire battery opens once the schedule has moved past its last lecture. */
@@ -495,6 +501,10 @@ export interface SittingState {
 export type Emphasis = "intuition" | "balanced" | "formal";
 export const EMPHASES: readonly Emphasis[] = ["intuition", "balanced", "formal"];
 
+/** How the videos' characters talk (plan/dialogue-tone-plan.md): casual, the Gen-Z dialogue, or academic. */
+export type Tone = "casual" | "academic";
+export const TONES: readonly Tone[] = ["casual", "academic"];
+
 /** A KU level that moved at a lecture boundary: one row of the "What changed and why" card. */
 export interface LevelUpdate {
   ku_id: string;
@@ -522,6 +532,8 @@ export interface PlaylistState {
 export interface AppSettings {
   captions: boolean;
   weekly_email: boolean;
+  /** how the characters of videos made from now on talk (plan/dialogue-tone-plan.md); missing = casual */
+  dialogue_tone?: Tone;
 }
 
 export type EventVerb =
@@ -533,7 +545,7 @@ export type EventVerb =
   | "claim_slide_viewed" | "claim_verdict" | "error_reported" | "difficulty_rated" | "jol_answered"
   | "self_explanation_saved" | "next_session_answered" | "course_video_added" | "data_downloaded" | "model_reset"
   | "study_shown" | "study_started" | "study_submitted" | "study_snoozed" | "term_opened"
-  | "emphasis_chosen";
+  | "emphasis_chosen" | "tone_chosen";
 
 export interface AppEvent {
   id: string;
@@ -581,6 +593,8 @@ export interface DemoState {
   made: Record<string, Level>;
   /** the emphasis each KU's video was made with, beside `made` (missing = balanced; older states have none) */
   made_emphasis?: Record<string, Emphasis>;
+  /** the tone each KU's video was made in, beside `made` (missing = casual; plan/dialogue-tone-plan.md) */
+  made_tone?: Record<string, Tone>;
   progress: Record<string, ProgressRecord>;
   /** "What changed and why" cards, newest last */
   level_updates: PendingLevelUpdates[];

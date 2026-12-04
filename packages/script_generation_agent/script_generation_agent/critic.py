@@ -114,6 +114,7 @@ def critique_storyboard(
     model: str = DEFAULT_MODEL,
     manifest: RunManifest | None = None,
     emphasis: str = "balanced",
+    tone: str = "casual",
 ) -> CritiqueResult:
     """One critique of a storyboard, with the rubric its writer was given (prompts.SHARED_RUBRIC). Nothing is
     rewritten: the score is recorded, so quality can be tracked without the video waiting for a second round."""
@@ -123,7 +124,7 @@ def critique_storyboard(
 
     cast = load_cast()
     system = storyboard_critique_system_prompt(level, explainer=cast.explainer.name, peer=cast.peer.name,
-                                               seq=choose(level, ku, emphasis=emphasis))
+                                               seq=choose(level, ku, emphasis=emphasis, tone=tone))
     score = critique(script, corpus, ku, model=model, manifest=manifest, system=system,
                      stage=f"critique_storyboard_l{level}")
     return CritiqueResult(ku_id=ku.id, rounds=[score], passed=score.min_score >= CRITIQUE_THRESHOLD)

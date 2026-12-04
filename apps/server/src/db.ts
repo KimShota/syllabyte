@@ -218,8 +218,8 @@ CREATE TABLE IF NOT EXISTS questions (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS questions_by_ku ON questions (course_id, ku_id, tier);
--- Videos students need (U18), one per course, KU, level and emphasis (plan/explanation-emphasis-plan.md) so classmates
--- at the same level and emphasis share it. prereq_ids: the KU's prerequisites when its first video was requested, which
+-- Videos students need (U18), one per course, KU, level, emphasis (plan/explanation-emphasis-plan.md) and tone
+-- (plan/dialogue-tone-plan.md) so classmates at the same level, emphasis and tone share it. prereq_ids: the KU's prerequisites when its first video was requested, which
 -- the video keeps (U8). Made by a 'video' job: the worker runs the video pipeline and the result lands in the videos table.
 CREATE TABLE IF NOT EXISTS video_requests (
   course_id     TEXT NOT NULL REFERENCES courses (id) ON DELETE CASCADE,
@@ -231,7 +231,8 @@ CREATE TABLE IF NOT EXISTS video_requests (
   requested_at  INTEGER NOT NULL,
   status        TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'making', 'ready', 'failed')),
   emphasis      TEXT NOT NULL DEFAULT 'balanced' CHECK (emphasis IN ('intuition', 'balanced', 'formal')),
-  PRIMARY KEY (course_id, ku_id, level, emphasis)
+  tone          TEXT NOT NULL DEFAULT 'casual' CHECK (tone IN ('casual', 'academic')),
+  PRIMARY KEY (course_id, ku_id, level, emphasis, tone)
 );
 -- Misconception clips students need (plan/engagement-feedback-implementation-plan.md, "Misconception clips"): a
 -- checkpoint question answered wrong with "Certain". One per course, question and wrong option (clip_key "item_id|choice"),
@@ -259,10 +260,10 @@ CREATE TABLE IF NOT EXISTS misconception_clips (
   made_at    INTEGER NOT NULL,
   PRIMARY KEY (course_id, clip_key)
 );
--- A made video, one per course, KU, level and emphasis. video_json: a core Video without its urls (the server adds them
+-- A made video, one per course, KU, level, emphasis and tone. video_json: a core Video without its urls (the server adds them
 -- when it hands the course to a student); items_json: the Items it asks (checkpoint, next-session, prove-it). The files
 -- (video.mp4, poster.jpg, captions.vtt) are on disk under <files>/videos/<course>/<ku>/L<level>/, or
--- L<level>-<emphasis>/ for an emphasis other than balanced (src/uploads.ts).
+-- L<level>-<emphasis>/ for an emphasis other than balanced, with -academic after for the academic tone (src/uploads.ts).
 CREATE TABLE IF NOT EXISTS videos (
   course_id  TEXT NOT NULL REFERENCES courses (id) ON DELETE CASCADE,
   ku_id      TEXT NOT NULL,
@@ -272,7 +273,8 @@ CREATE TABLE IF NOT EXISTS videos (
   flags_json TEXT NOT NULL DEFAULT '[]',
   made_at    INTEGER NOT NULL,
   emphasis   TEXT NOT NULL DEFAULT 'balanced' CHECK (emphasis IN ('intuition', 'balanced', 'formal')),
-  PRIMARY KEY (course_id, ku_id, level, emphasis)
+  tone       TEXT NOT NULL DEFAULT 'casual' CHECK (tone IN ('casual', 'academic')),
+  PRIMARY KEY (course_id, ku_id, level, emphasis, tone)
 );
 `;
 
@@ -315,9 +317,10 @@ function migrate(db: Db): void {
   }
   // the explanation emphasis (plan/explanation-emphasis-plan.md D5) joins the key of a video and its request; a primary
   // key can't be altered, so each table is rebuilt. Every video made before is balanced: that is what it was made as.
+  // The tone (plan/dialogue-tone-plan.md) joins the key the same way; every video made before it is casual.
   // (SQLite's way to rebuild a table: foreign keys off while the rows are copied, so they are copied as they are)
   for (const table of ["video_requests", "videos"]) {
-    if (!tables.has(table) || columns(db, table).includes("emphasis")) continue;
+    if (!tables.has(table) || ["emphasis", "tone"].every((c) => columns(db, table).includes(c))) continue;
     const old = columns(db, table).join(", ");
     db.exec("PRAGMA foreign_keys = OFF");
     db.exec(`SAVEPOINT emphasis_${table}`);

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { CourseListItem } from "@syllabyte/core/api/types";
 import { assembleCourse, type DeckResult } from "@syllabyte/core/logic/assemble";
-import { kuEmphasis, videoRequests, type VideoRequest } from "@syllabyte/core/logic/videoRequests";
-import type { CourseConfig, DemoState, Emphasis, Fixtures, Item, ItemTier, Level, MisconceptionClip, MisconceptionRequest, QuestionNeed, SittingState, Video } from "@syllabyte/core/types";
+import { kuEmphasis, studentTone, videoRequests, type VideoRequest } from "@syllabyte/core/logic/videoRequests";
+import type { AppSettings, CourseConfig, DemoState, Emphasis, Fixtures, Item, ItemTier, Level, MisconceptionClip, MisconceptionRequest, QuestionNeed, SittingState, Tone, Video } from "@syllabyte/core/types";
 import type { Db } from "./db";
 import { CLIP_ITEM, videoVariant } from "./uploads";
 
@@ -243,14 +243,14 @@ export class Courses {
     const kus = new Map(this.fixtures(courseId).course.kus.map((k) => [k.id, k]));
     const firstPrereqs = this.db.prepare("SELECT prereq_ids FROM video_requests WHERE course_id = ? AND ku_id = ? ORDER BY requested_at LIMIT 1");
     const insert = this.db.prepare(
-      "INSERT OR IGNORE INTO video_requests (course_id, ku_id, level, emphasis, lecture_n, prereq_ids, first_user_id, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT OR IGNORE INTO video_requests (course_id, ku_id, level, emphasis, tone, lecture_n, prereq_ids, first_user_id, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     let added = 0;
     for (const r of requests) {
       const ku = kus.get(r.ku_id);
       if (!ku) continue;
       const fixed = firstPrereqs.get(courseId, r.ku_id) as { prereq_ids: string } | undefined;
-      added += Number(insert.run(courseId, r.ku_id, r.level, r.emphasis ?? "balanced", r.lecture_n, fixed?.prereq_ids ?? JSON.stringify(ku.prerequisites), userId, this.now()).changes);
+      added += Number(insert.run(courseId, r.ku_id, r.level, r.emphasis ?? "balanced", r.tone ?? "casual", r.lecture_n, fixed?.prereq_ids ?? JSON.stringify(ku.prerequisites), userId, this.now()).changes);
     }
     return added;
   }
@@ -259,7 +259,7 @@ export class Courses {
   recordVideoNeeds(userId: string, state: DemoState): void {
     const courseId = this.courseOf(userId);
     if (!courseId) return;
-    this.requestVideos(courseId, userId, videoRequests(this.fixtures(courseId).course, state.sittings, state.levels, state.made));
+    this.requestVideos(courseId, userId, videoRequests(this.fixtures(courseId).course, state.sittings, state.levels, state.made, studentTone(state.settings)));
   }
 
   /** After each request that changed a student's state: the videos and the misconception clips it now needs. */
@@ -294,10 +294,10 @@ export class Courses {
     }
   }
 
-  videoRequests(courseId: string): { ku_id: string; level: number; emphasis: Emphasis; lecture_n: number; prereq_ids: string[]; status: string }[] {
+  videoRequests(courseId: string): { ku_id: string; level: number; emphasis: Emphasis; tone: Tone; lecture_n: number; prereq_ids: string[]; status: string }[] {
     const rows = this.db
-      .prepare("SELECT ku_id, level, emphasis, lecture_n, prereq_ids, status FROM video_requests WHERE course_id = ? ORDER BY lecture_n, requested_at, ku_id, level, emphasis")
-      .all(courseId) as { ku_id: string; level: number; emphasis: Emphasis; lecture_n: number; prereq_ids: string; status: string }[];
+      .prepare("SELECT ku_id, level, emphasis, tone, lecture_n, prereq_ids, status FROM video_requests WHERE course_id = ? ORDER BY lecture_n, requested_at, ku_id, level, emphasis, tone")
+      .all(courseId) as { ku_id: string; level: number; emphasis: Emphasis; tone: Tone; lecture_n: number; prereq_ids: string; status: string }[];
     return rows.map((r) => ({ ...r, prereq_ids: JSON.parse(r.prereq_ids) as string[] }));
   }
 
@@ -332,21 +332,23 @@ export class Courses {
    * The course a student's requests run against: theirs, or null for a student without one (they get the demo course).
    * It carries the videos made for them: per KU the one at the level and emphasis their video was made at (D15) or,
    * until one was, the level their answers set and the emphasis of the check that set it
-   * (plan/explanation-emphasis-plan.md D4), with the questions that video asks. A KU whose video at that level is not made yet has
+   * (plan/explanation-emphasis-plan.md D4) and the tone of their setting (plan/dialogue-tone-plan.md), with the questions
+   * that video asks. A KU whose video at that level is not made yet has
    * none, and the app says it is being made.
    */
   fixturesFor(userId: string): Fixtures | null {
     const id = this.courseOf(userId);
     if (!id) return null;
     const fx = this.fixtures(id);
-    const rows = this.db.prepare("SELECT ku_id, level, emphasis, video_json, items_json FROM videos WHERE course_id = ?").all(id) as {
+    const rows = this.db.prepare("SELECT ku_id, level, emphasis, tone, video_json, items_json FROM videos WHERE course_id = ?").all(id) as {
       ku_id: string;
       level: number;
       emphasis: Emphasis;
+      tone: Tone;
       video_json: string;
       items_json: string;
     }[];
-    const { levels, made, madeEmphasis, sittings, requests } = this.studentLevels(userId);
+    const { levels, made, madeEmphasis, madeTone, tone, sittings, requests } = this.studentLevels(userId);
     const clips = this.clipsFor(id, requests);
     if (!rows.length) return clips.length ? { ...fx, misconception_clips: clips } : fx;
     const videos: Video[] = [];
@@ -356,8 +358,10 @@ export class Courses {
       if (want !== r.level) continue;
       const emphasis = made[r.ku_id] !== undefined ? (madeEmphasis[r.ku_id] ?? "balanced") : kuEmphasis(fx.course, sittings, r.ku_id);
       if (emphasis !== r.emphasis) continue;
-      // L2 for balanced (as before emphasis existed, so old links stay valid), L2-formal otherwise
-      const variant = videoVariant(r.level, r.emphasis);
+      // a video made for them keeps the tone it was made in; one not made yet follows their setting now
+      if ((made[r.ku_id] !== undefined ? (madeTone[r.ku_id] ?? "casual") : tone) !== r.tone) continue;
+      // L2 for balanced casual (as before either existed, so old links stay valid), L2-formal, L2-academic, ...
+      const variant = videoVariant(r.level, r.emphasis, r.tone);
       const base = `/api/media/${id}/${r.ku_id}/${variant.slice(1)}`;
       const sig = this.mediaSigner(`media:${id}/${r.ku_id}/${variant}`);
       const at = (name: string) => `${base}/${name}${sig ? `?${sig}` : ""}`;
@@ -384,15 +388,22 @@ export class Courses {
     levels: Record<string, { level: Level }>;
     made: Record<string, Level>;
     madeEmphasis: Record<string, Emphasis>;
+    madeTone: Record<string, Tone>;
+    /** the tone their setting asks for now */
+    tone: Tone;
     sittings: Record<string, SittingState>;
     requests: MisconceptionRequest[];
   } {
     const courseId = this.courseOf(userId);
     const row = courseId === null ? undefined : (this.db.prepare("SELECT json FROM course_state WHERE user_id = ? AND course_id = ?").get(userId, courseId) as { json: string } | undefined);
-    if (!row) return { levels: {}, made: {}, madeEmphasis: {}, sittings: {}, requests: [] };
+    // settings live in the student's profile, one for all their courses (src/state.ts PROFILE_KEYS)
+    const profile = this.db.prepare("SELECT json FROM user_profile WHERE user_id = ?").get(userId) as { json: string } | undefined;
+    const tone = studentTone(profile ? (JSON.parse(profile.json) as { settings?: Partial<AppSettings> }).settings : undefined);
+    if (!row) return { levels: {}, made: {}, madeEmphasis: {}, madeTone: {}, tone, sittings: {}, requests: [] };
     const s = JSON.parse(row.json) as Partial<DemoState>;
     return {
-      levels: (s.levels ?? {}) as Record<string, { level: Level }>, made: s.made ?? {}, madeEmphasis: s.made_emphasis ?? {}, sittings: s.sittings ?? {},
+      levels: (s.levels ?? {}) as Record<string, { level: Level }>, made: s.made ?? {}, madeEmphasis: s.made_emphasis ?? {},
+      madeTone: s.made_tone ?? {}, tone, sittings: s.sittings ?? {},
       requests: s.misconception_requests ?? [],
     };
   }

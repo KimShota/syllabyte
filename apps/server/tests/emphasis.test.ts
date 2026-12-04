@@ -18,14 +18,14 @@ describe("the emphasis export", () => {
     expect((await ann.get("/api/research/emphasis.csv")).status).toBe(403);
     const csv = await (await res.get("/api/research/emphasis.csv")).text();
     const [head, ...rows] = csv.trim().split("\n");
-    expect(head).toBe("row,participant_code,condition,course_id,lecture_n,sitting_id,ku_id,level,emphasis,chosen,changed_by_researcher,started_at,answered,finished_at");
+    expect(head).toBe("row,participant_code,condition,course_id,lecture_n,sitting_id,ku_id,level,emphasis,chosen,changed_by_researcher,started_at,answered,finished_at,tone");
     const code = codeOf(s, annId);
     const sitting = rows.filter((r) => r.startsWith("sitting,"));
     expect(sitting).toHaveLength(1);
     expect(sitting[0]).toMatch(new RegExp(`^sitting,${code},[A-Z]*,${courseId},\\d+,lecture-\\d+,,,intuition,true,false,`));
     const videos = rows.filter((r) => r.startsWith("video,"));
     expect(videos.length).toBeGreaterThan(0);
-    for (const v of videos) expect(v.split(",")[8]).toBe("intuition");
+    for (const v of videos) expect([v.split(",")[8], v.split(",").at(-1)]).toEqual(["intuition", "casual"]);
   });
 });
 

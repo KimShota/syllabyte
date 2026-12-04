@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import type { Tone } from "@syllabyte/core/types";
 import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,6 +30,7 @@ export default function Profile() {
   const { speed, photoUri } = usePrefs();
   // the study's "About you" questionnaire, for research participants: always here, whatever was put off on Home
   const aboutYou = useQuery(() => api.getBattery(ABOUT_YOU));
+  const me = useQuery(() => api.getMe());
   const aboutYouStatus = !aboutYou ? null : aboutYou.submitted ? "Done" : Object.keys(aboutYou.answers).length ? "In progress" : "Not started";
   const { email } = useSession();
   const myCourse = useMyCourse();
@@ -103,6 +105,8 @@ export default function Profile() {
                 </T>
               </Pressable>
             </Row>
+            {/* switched off on the server (SYLLABYTE_DIALOGUE_TONE=off): not offered */}
+            {me && me.course.config.dialogue_tone !== false ? <ToneSetting tone={me.settings.dialogue_tone ?? "casual"} /> : null}
             {!REMOTE || myCourse?.status === "ready" ? <Row
               icon="folder-open"
               label="Syllabus & Course Slides"
@@ -179,6 +183,71 @@ function openDemoMenu() {
   ]);
 }
 
+/** How the videos' two characters talk (plan/dialogue-tone-plan.md). */
+const TONE_OPTIONS: { id: Tone; label: string; description: string }[] = [
+  { id: "casual", label: "Casual & conversational", description: "Friendly explanations, natural reactions, and occasional appropriate humor." },
+  { id: "academic", label: "Academic & straightforward", description: "Clear, professional dialogue with minimal slang or jokes." },
+];
+
+/**
+ * The dialogue tone: saved at once on a tap, for the videos made from then on. A video already made keeps the tone it
+ * was made in, so the note says so.
+ */
+function ToneSetting({ tone }: { tone: Tone }) {
+  const [picked, setPicked] = useState<Tone | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const current = picked ?? tone;
+  const choose = async (id: Tone) => {
+    if (id === current) return;
+    setPicked(id);
+    setError(null);
+    try {
+      await api.updateSettings({ dialogue_tone: id });
+    } catch {
+      setPicked(null);
+      setError("That didn't save. Check your connection and try again.");
+    }
+  };
+  return (
+    <View style={styles.toneBox}>
+      <T variant="bodySemibold" accessibilityRole="header">
+        How should the characters speak?
+      </T>
+      <View accessibilityRole="radiogroup" style={{ gap: 4 }}>
+        {TONE_OPTIONS.map((o) => {
+          const on = current === o.id;
+          return (
+            <Pressable
+              key={o.id}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on }}
+              accessibilityLabel={`${o.label}. ${o.description}`}
+              onPress={() => void choose(o.id)}
+              style={({ pressed }) => [styles.toneOption, pressed && { backgroundColor: colors.surfaceContainerLow }]}
+            >
+              <Icon name={on ? "radio-button-checked" : "radio-button-unchecked"} size={22} color={on ? colors.primary : colors.outline} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <T variant="body">{o.label}</T>
+                <T variant="caption" color={colors.onSurfaceVariant}>
+                  {o.description}
+                </T>
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
+      <T variant="caption" color={colors.onSurfaceVariant}>
+        Applies to videos made from now on. Videos you already have stay as they are.
+      </T>
+      {error ? (
+        <T variant="caption" color={colors.error}>
+          {error}
+        </T>
+      ) : null}
+    </View>
+  );
+}
+
 function Group({ label }: { label: string }) {
   return (
     <T variant="codeSm" color={colors.onSurfaceVariant} style={styles.group}>
@@ -235,6 +304,8 @@ const styles = StyleSheet.create({
   statusChip: { height: 28, paddingHorizontal: 10, marginRight: 4, borderRadius: radius.full, backgroundColor: colors.primaryTint, alignItems: "center", justifyContent: "center" },
   speedChip: { minWidth: 48, height: 32, paddingHorizontal: 12, borderRadius: radius.full, backgroundColor: colors.surfaceContainer, alignItems: "center", justifyContent: "center" },
   version: { textAlign: "center", marginTop: 16, paddingHorizontal: 8 },
+  toneBox: { paddingHorizontal: 12, paddingVertical: 8, gap: 6 },
+  toneOption: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8, paddingHorizontal: 4, borderRadius: radius.lg },
   signOut: {
     marginTop: 12,
     minHeight: 48,
