@@ -82,7 +82,7 @@ def checkpoint_task(ku: KnowledgeUnit, script: dict, segment_idx: int, beat_idx:
             "THAT question as the multiple-choice question the viewer answers during the pause: the stem asks what "
             "the peer asks, made self-contained (give the numbers, values or setup from the earlier lines that it "
             "needs, since the student sees only the question); the correct option is the answer the explainer's next "
-            "line gives, and the explanation agrees with it; the wrong options are plausible mistakes about this "
+            "line gives, and the explanation says why it holds, as the explainer does; the wrong options are plausible mistakes about this "
             "step, never trick wording. Each wrong option gives a DIFFERENT answer (another value, result or "
             "choice), never the correct answer with a wrong reason or interpretation added: a student who knows the "
             f"answer must be able to rule both out from the answer alone.{_misconception_option(ku)} Ask nothing the "

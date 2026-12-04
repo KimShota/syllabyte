@@ -15,7 +15,7 @@ from animation_agent.manim_config import write_manim_cfg
 from animation_agent.manim_prompt import _build_system_prompt, build_generation_prompt
 from animation_agent.tts import _attach_punctuation, estimate_words
 from script_generation_agent.prompts import dialogue_critique_system_prompt, dialogue_system_prompt
-from script_generation_agent.script_writer import validate_dialogue
+from script_generation_agent.script_writer import gives_reason, validate_dialogue
 from script_generation_agent.slang import find_slang, lexicon_for_prompt, max_slang
 from syllabyte_common.cast import CastError, load_cast
 from syllabyte_common.models import (
@@ -51,7 +51,7 @@ def _segments():
             beat(f"Not every one: an eigenvector only gets scaled, because {filler}.", "explainer", "feedback"),
             beat(f"So the eigenvector stays on its own line, and {filler}.", "explainer", "build"),
             beat(f"So since {filler}, how much longer does it get?", "peer", "predict"),
-            beat(f"It gets longer by the eigenvalue, lambda, which is two here and {filler}.", "explainer", "build"),
+            beat(f"It gets longer by the eigenvalue, lambda, because it is an eigenvector: two here and {filler}.", "explainer", "build"),
         ]},
         {"phase": "deliver", "source_refs": REF, "beats": [
             beat("Wait, for real, why does the second vector turn then?", "peer", "question"),
@@ -126,6 +126,71 @@ def test_exactly_one_predict_line_before_its_answer():
     def last(segs):
         segs[2]["beats"][4]["step"], segs[2]["beats"][5]["step"] = "build", "predict"
     assert any("must come before" in p for p in _with(last))
+
+
+@pytest.mark.parametrize("line", [
+    "Six checks, one per cell, because one is at the very end.",
+    "Four: three to reach A, plus one more to C.",
+    "Not a solution: four is more than three, so six sits outside the band.",
+    "Yes: it tends to e to the t squared over two, since one plus x over n to the n tends to e to the x.",
+    "Sixty-four: sixteen times four, since eight is four doubled.",
+    "It shrinks to zero, since sigma and epsilon stay fixed while n grows.",
+    "Plot twist: it goes to zero, because n grows while sigma and epsilon stay fixed.",
+    "It tends to N zero, one, because the centered mean now has spread one. Seeing that hits different.",
+])
+def test_an_answer_with_its_reason(line):
+    assert gives_reason(line)
+
+
+@pytest.mark.parametrize("line", [
+    # runs/quiz-peer (2026-12-04): the answer, with the reason only at the end of the video
+    "It tends to e to the t squared over two, the moment generating function of N zero one. That hits different.",
+    "Exactly: it tends to e to the t squared over two.",  # "Exactly:" is no reason
+    "So it gets longer by lambda.",  # a line-opening "So" links back; it gives no reason
+    "Two.",
+    # runs/lecture-plan/prob-ch9/videos-L2-checkpoint: a casual phrase before a colon, then a consequence
+    "Plot twist: it goes to zero. So the sample mean converges to mu in probability.",
+    # videos-L2-checkpoint2: "so" brings in what follows from the answer, not why it holds
+    "Plot twist: it goes to zero, so the sample mean converges to mu in probability.",
+    "It shrinks to zero, which means the sample mean settles at mu.",
+    "Two, therefore the sum is even.",
+])
+def test_an_answer_without_its_reason(line):
+    assert not gives_reason(line)
+
+
+def test_the_answer_after_the_pause_says_why():
+    def bare(segs):
+        segs[2]["beats"][5]["narration"] = "It gets longer by the eigenvalue, lambda, which is two here."
+    assert any("gives the answer AND why it holds" in p for p in _with(bare))
+
+
+def test_no_question_is_left_unanswered():
+    # runs/lecture-plan/prob-ch9/videos-L2-academic (2026-12-04): "Your turn: what does the bound become for coin
+    # flips?" and then the same character went on to the restatement, so nobody answered it
+    def same_speaker(segs):
+        segs[3]["beats"][3]["narration"] = "So what does the second arrow do after two hits?"
+        segs[4]["beats"][0]["speaker"] = "peer"
+    assert any("asks a question, so the next line is the explainer's" in p for p in _with(same_speaker))
+
+    def ends_on_one(segs):
+        segs[4]["beats"][1]["narration"] = "So what would a third vector do?"
+    assert any("the video ends on it" in p for p in _with(ends_on_one))
+
+    def turned_back(segs):  # the explainer may answer a question with one for the peer: the peer answers next
+        segs[3]["beats"][1]["narration"] = "What do you think the matrix does to its two parts, Stewie?"
+        segs[3]["beats"][2]["speaker"] = "peer"
+    assert _with(turned_back) == []
+
+
+def test_only_the_predict_line_pauses_the_video():
+    def pause(segs):
+        segs[3]["beats"][2]["narration"] = "Pause: what does the matrix do to the second arrow, then?"
+    assert any("tells the viewer to pause" in p for p in _with(pause))
+
+    def your_turn(segs):
+        segs[3]["beats"][3]["narration"] = "Your turn: so the first one is special, it is giving a straight line."
+    assert any("tells the viewer to pause" in p for p in _with(your_turn))
 
 
 def test_no_slang_in_check_or_objective_lines():

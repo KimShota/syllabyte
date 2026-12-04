@@ -118,11 +118,16 @@ def test_the_band_says_what_is_wrong_with_a_thin_or_untagged_program():
 # ---- the beats --------------------------------------------------------------------------------------------------
 
 
+def _why(b) -> str:
+    """The answer after the predict question says why it holds (validate_dialogue checks for the reason)."""
+    return ", because word." if b.does.startswith("Answers the peer's question") else "."
+
+
 def _script(plan, segments) -> TemplatedDialogueScript:
     return TemplatedDialogueScript.model_validate({
         "ku_id": "x", "title": "t", "style": "dialogue", "visuals": "templates", "colour_key": [],
         "segments": [{"phase": sp.phase, "source_refs": REFS, "drawn": "templates", "beats": [
-            {"narration": " ".join(["word"] * b.words[0]) + ("?" if b.step == "predict" else "."),
+            {"narration": " ".join(["word"] * b.words[0]) + ("?" if b.step == "predict" else _why(b)),
              "speaker": b.speaker, "step": b.step,
              "misconception": b.misconception, "draw": calls, "visual": "v"} for b, calls in zip(sp.beats, seg)]}
             for sp, seg in zip(plan, segments)]})

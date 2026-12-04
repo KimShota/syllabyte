@@ -260,3 +260,36 @@ def test_an_overfull_wrong_idea_part_keeps_the_wrong_snapshot(level, ku, extra_a
         if b.misconception:
             after = [x for x in beats[i + 1:] if x.step != "predict"][0]
             assert (after.speaker, after.step) == ("explainer", "feedback")
+
+
+def test_every_question_is_answered_by_the_other_character_in_every_layout():
+    """validate_dialogue sends back a question the same character follows (plan/checkpoint-answers-plan.md), so no
+    sequence may lay one out: at Level 1 a picture with four steps once gave the peer's opening question to the peer's
+    own build line."""
+    from types import SimpleNamespace as NS
+
+    from script_generation_agent.script_writer import MAX_TURN_BEATS
+    from script_generation_agent.sequence import PARTS, choose, part_lines
+
+    for kind in ("concept", "procedure", "proof"):
+        for misconception, alternative in ((None, ""), ("", ""), ("a wrong idea", "another method")):
+            for level in (1, 2, 3):
+                for prereqs in (False, True):
+                    for emphasis in ("intuition", "balanced", "formal"):
+                        seq = choose(level, NS(kind=kind, misconception=misconception, alternative=alternative),
+                                     has_prereqs=prereqs, emphasis=emphasis)
+                        for n in range(9):
+                            lines = [slot for p in PARTS for slot, _ in part_lines(
+                                [{"name": f"s{i}", "wrong": i == 0} for i in range(n)], seq.parts[p])]
+                            where = f"{seq.name}, {n} steps"
+                            assert lines[-1].step not in ("question", "predict"), where
+                            run = 1
+                            for a, b in zip(lines, lines[1:]):
+                                assert not (a.step in ("question", "predict") and a.speaker == b.speaker), where
+                                run = run + 1 if a.speaker == b.speaker else 1
+                                assert run <= MAX_TURN_BEATS, where
+
+
+def test_the_answer_after_the_pause_is_asked_for_its_reason():
+    from script_generation_agent.sequence import answers
+    assert "then why it holds" in answers("gives the result.").does
