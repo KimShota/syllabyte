@@ -40,16 +40,16 @@ function phone(s: ReturnType<typeof makeServer>) {
 }
 
 describe("the phone's backend client", () => {
-  it("creates a verified public account that can upload a syllabus and keeps research consent unset", async () => {
+  it("creates a verified account that is a study participant and can upload a syllabus; consent stays unset until the app records it", async () => {
     const s = makeServer();
     const p = phone(s);
     await p.backend.requestEmailLink("new@example.com", "syllabyte://signin", "signup");
     const link = new URL(s.mailer.sent[0].text.match(/https?:\/\/[^\s]+/)![0]);
     const result = await p.backend.verifyEmailLink(link.searchParams.get("ticket")!);
-    expect(result).toMatchObject({ email: "new@example.com", role: "student", study_participant: false });
+    expect(result).toMatchObject({ email: "new@example.com", role: "student", study_participant: true });
     p.setToken(result.token);
     expect((await p.backend.api.getMe()).consent).toBeNull();
-    expect((await p.backend.session()).study_participant).toBe(false);
+    expect((await p.backend.session()).study_participant).toBe(true);
     await p.backend.courses.create({ name: "syllabus.pdf", uri: "file:///syllabus.pdf", file: new Blob(["Syllabus of CS-UH 2219E"]) });
     await work(s);
     expect((await p.backend.courses.mine()).status).toBe("ready");

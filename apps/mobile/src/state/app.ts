@@ -3,8 +3,8 @@
  * one visit per launch, the event context, and the React hooks the screens use. Screens read and write the study
  * data only through the core's `api`, as on the web, so Phase 1 can swap in the backend.
  *
- * Demo users and invited study participants have given prior research consent. The backend session layer keeps
- * public sign-ups separate and does not automatically record research consent for them.
+ * Every user agreed to the research before getting the app, so consent is recorded without asking. The only
+ * exception is the App Review account, which the server keeps out of the study.
  *
  * A few settings belong to this app alone (playback speed, "notify me", the first-run screens seen); they are kept
  * beside it under their own key.
