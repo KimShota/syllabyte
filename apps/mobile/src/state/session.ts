@@ -114,7 +114,7 @@ async function endSession(): Promise<void> {
   setSession({ status: "signedOut", email: null });
 }
 
-/** Only invited study participants gave prior consent; public account creation does not imply research consent. */
+/** Study participants agreed before they got the app, so their consent is recorded here. Only App Review is not one. */
 async function ensureConsent(studyParticipant = true): Promise<void> {
   if (!studyParticipant) return;
   const me = await api.getMe();

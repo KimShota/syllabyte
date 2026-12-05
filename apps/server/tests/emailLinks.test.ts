@@ -13,7 +13,7 @@ const redirectUrl = "syllabyte://signin";
 const ticketOf = (text: string) => new URL(text.match(/https?:\/\/[^\s]+/)![0]).searchParams.get("ticket")!;
 
 describe("public account creation", () => {
-  it("creates a student account for a new verified email, never at the initial request", async () => {
+  it("creates a student account, a study participant, for a new verified email, never at the initial request", async () => {
     const s = makeServer();
     const response = await s.post("/api/auth/request-link", { email: " NEW@example.com ", redirectUrl, intent: "signup", role: "researcher" });
     expect(response.status).toBe(200);
@@ -26,10 +26,10 @@ describe("public account creation", () => {
     const verified = await s.post("/api/auth/verify-link", { ticket, role: "researcher" });
     expect(verified.status).toBe(200);
     const account = await verified.json() as { token: string; email: string; role: string; study_participant: boolean };
-    expect(account).toMatchObject({ email: "new@example.com", role: "student", study_participant: false });
+    expect(account).toMatchObject({ email: "new@example.com", role: "student", study_participant: true });
     const session = await s.app.request("/api/session", { headers: { Authorization: `Bearer ${account.token}` } });
     expect(session.status).toBe(200);
-    expect(await session.json()).toMatchObject({ email: "new@example.com", study_participant: false });
+    expect(await session.json()).toMatchObject({ email: "new@example.com", study_participant: true });
     expect((await s.post("/api/auth/verify-link", { ticket })).status).toBe(401);
   });
 
@@ -43,7 +43,7 @@ describe("public account creation", () => {
     expect(accounts[0].participant_code).toBe(accounts[1].participant_code);
     await s.post("/api/auth/request-link", { email: "new@example.com", redirectUrl, intent: "signin" });
     const signedIn = await (await s.post("/api/auth/verify-link", { ticket: ticketOf(s.mailer.sent[2].text) })).json();
-    expect(signedIn).toMatchObject({ participant_code: accounts[0].participant_code, study_participant: false });
+    expect(signedIn).toMatchObject({ participant_code: accounts[0].participant_code, study_participant: true });
   });
 
   it("does not create an account for an expired signup link", async () => {

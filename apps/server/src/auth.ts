@@ -190,8 +190,9 @@ export class Auth {
         this.db.prepare("INSERT INTO allowlist (email, role, added_at) VALUES (?, 'student', ?)").run(row.email, this.clock());
         entry = { role: "student" };
       }
+      // Everyone who can install the study build agreed to take part before being invited to it, so an account made
+      // here is a study participant like an invited one. Only the App Review account is kept out (verifyReviewPassword).
       const session = this.createSession(row.email, entry!.role);
-      if (registering) this.db.prepare("UPDATE users SET self_registered = 1 WHERE id = ?").run(session.user.id);
       this.db.exec("RELEASE verify_email_link");
       return session;
     } catch (error) {
@@ -200,7 +201,7 @@ export class Auth {
     }
   }
 
-  /** Public account creation is distinct from the researcher's prior study enrollment. */
+  /** Every account is a study participant except the App Review account (and the deleted-account placeholder). */
   isStudyParticipant(userId: string): boolean {
     return (this.db.prepare("SELECT self_registered FROM users WHERE id = ?").get(userId) as { self_registered: number } | undefined)?.self_registered === 0;
   }
