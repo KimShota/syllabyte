@@ -34,7 +34,7 @@ Do these in order. Steps marked **you** need an account or a decision only you c
 from the repository root on the laptop.
 
 1. **Before any real course material goes on a server:** the professor's OK to host it (`plan/backend-plan.md` §15.1).
-2. **Deploy the current API** to the droplet: `apps/server/deploy/deploy.sh root@134.209.54.77`.
+2. **Deploy the current API** to the droplet: `apps/server/deploy/deploy.sh root@134.122.70.190`.
    It now runs `apps/server/deploy/prepare-env.sh` first, which adds what the current code needs and the droplet
    lacks: `SYLLABYTE_PUBLIC_URL` (the server refuses to start in production without it), `SYLLABYTE_FILES` under
    `/var/lib/syllabyte/files` (the old default was read-only for the service, so uploads, and now startup, failed),
@@ -43,7 +43,7 @@ from the repository root on the laptop.
    billed per second), same region as the API droplet, your laptop's SSH key (`~/.ssh/id_ed25519.pub`).
 4. **Set it up:** `deploy/worker/setup.sh root@<worker-ip>` (system packages, LaTeX, ffmpeg, voices, uv, a
    `syllabyte-worker` account, a firewall that allows only SSH).
-5. **Give it the API's token:** `deploy/worker/connect.sh root@134.209.54.77 root@<worker-ip>`.
+5. **Give it the API's token:** `deploy/worker/connect.sh root@134.122.70.190 root@<worker-ip>`.
 6. **Give it an Anthropic key:** `deploy/worker/set-anthropic-key.sh root@<worker-ip>` (hidden prompt). A key used only
    for the study, with a spending limit in the Anthropic console, keeps the study's cost separate and capped.
 7. **Deploy the worker:** `deploy/worker/deploy.sh root@<worker-ip>`. It copies the code and the cast's pictures
@@ -70,7 +70,7 @@ participant allowlist (`npm run allowlist` on the API droplet), and the research
 
 | Task | Command |
 |---|---|
-| Ship API changes | `apps/server/deploy/deploy.sh root@134.209.54.77` |
+| Ship API changes | `apps/server/deploy/deploy.sh root@134.122.70.190` |
 | Ship worker changes | `deploy/worker/deploy.sh root@<worker-ip>` |
 | Is the worker running? | `ssh root@<worker-ip> systemctl status syllabyte-worker` |
 | Worker log | `ssh root@<worker-ip> journalctl -u syllabyte-worker -f` |

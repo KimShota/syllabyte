@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copy the server and the shared core to the droplet and restart it. Run from your laptop:
-#   apps/server/deploy/deploy.sh root@134.209.54.77
+#   apps/server/deploy/deploy.sh root@134.122.70.190
 # (packages/core/fixtures is gitignored but the server needs it, so this copies from the working folder, not from git.)
 set -euo pipefail
 HOST="${1:?usage: deploy.sh user@host}"

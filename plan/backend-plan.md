@@ -59,7 +59,7 @@ condition, week and code), the researcher CSV. 20 tests, including a whole basel
 
 ## Deployed for testing (2026-10-19)
 
-DigitalOcean droplet `134.209.54.77` (San Francisco SFO2, Ubuntu 24.04, 1 GB, weekly backups): Node 24, Caddy on
+DigitalOcean droplet `134.122.70.190` (Frankfurt FRA1, moved from SFO2 2026-12-06 for UAE latency; Ubuntu 24.04, 2 GB, backups on): Node 24, Caddy on
 port 80, the server under systemd, a firewall (SSH/80/443), swap, automatic security updates. Files: `apps/server/deploy/`
 (see the README). The domain `syllabyte.app` is bought (Cloudflare, $8.20 the first year, $14.20 a year to renew,
 auto-renew off) and the server answers at **https://api.syllabyte.app** with a valid certificate.
