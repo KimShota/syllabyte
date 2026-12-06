@@ -62,13 +62,17 @@ def log(msg: str) -> None:
 class Worker:
     def __init__(
         self, client: httpx.Client, work_dir: str | Path, *, model: str = DEFAULT_MODEL, critic_model: str | None = None,
-        kinds: list[str] | None = None,
+        kinds: list[str] | None = None, max_videos: int | None = None,
     ):
         self.client = client
         self.work_dir = Path(work_dir)
         self.model = model
         self.critic_model = critic_model
         self.kinds = kinds
+        # after this many video jobs it stops taking videos (they stay queued) but keeps doing every other kind
+        self.max_videos = max_videos
+        self.videos_claimed = 0
+        self._claim_lock = threading.Lock()
         self.spent_usd = 0.0
         # decks rendered for question jobs, kept between jobs so a check's next question does not render it again
         self.decks: dict[str, SlideDeck] = {}
@@ -90,7 +94,16 @@ class Worker:
 
     def run_once(self) -> bool:
         """Claims and runs one job; False when there was nothing to do."""
-        job = self._post("/api/worker/claim", {"kinds": self.kinds or list(KINDS)})["job"]
+        kinds = list(self.kinds or KINDS)
+        # one claim at a time, so threads claiming together can't pass the video limit
+        with self._claim_lock:
+            if self.max_videos is not None and self.videos_claimed >= self.max_videos:
+                kinds = [k for k in kinds if k != "video"]
+                if not kinds:
+                    return False
+            job = self._post("/api/worker/claim", {"kinds": kinds})["job"]
+            if job and job["kind"] == "video":
+                self.videos_claimed += 1
         if not job:
             return False
         # a video job keeps a record of everything it did (ingestion_agent/job_record.py)
@@ -261,6 +274,8 @@ def main() -> None:
     parser.add_argument("--concurrency", type=int, default=None, help="jobs at once (default: 3 for general/bank/video workers, otherwise 1)")
     parser.add_argument("--max-jobs", type=int, default=None, help="stop after starting this many jobs")
     parser.add_argument("--budget-usd", type=float, default=None, help="stop claiming jobs once this much was spent this session")
+    parser.add_argument("--max-videos", type=int, default=None,
+                        help="after this many video jobs this session, leave videos queued but keep doing every other kind")
     args = parser.parse_args()
     if not args.token:
         parser.error("set --token or SYLLABYTE_WORKER_TOKEN")
@@ -272,7 +287,9 @@ def main() -> None:
         concurrency = args.concurrency if args.concurrency is not None else (3 if kinds is None or "question_bank" in kinds or kinds == ["video"] else 1)
         if concurrency < 1:
             parser.error("--concurrency must be at least 1")
-        worker = Worker(client, args.work_dir, model=args.model, critic_model=args.critic_model, kinds=kinds)
+        worker = Worker(client, args.work_dir, model=args.model, critic_model=args.critic_model, kinds=kinds, max_videos=args.max_videos)
+        if args.max_videos is not None:
+            log(f"making at most {args.max_videos} videos this session; later ones stay queued")
         if kinds is None or set(kinds) & set(RECORDED_KINDS):
             # every picture-program attempt is saved, and a video's record moves its own into its folder
             os.environ.setdefault("SYLLABYTE_PLAN_DUMP", str(Path(args.work_dir) / "plans"))

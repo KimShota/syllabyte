@@ -202,6 +202,31 @@ def test_a_worker_stops_claiming_at_its_job_limit_or_budget(tmp_path):
     assert len(server.posted("/result")) == 3
 
 
+def test_a_video_limit_leaves_later_videos_queued_but_other_jobs_go_on(tmp_path):
+    class KindServer(FakeServer):
+        def __call__(self, request):
+            if request.url.path == "/api/worker/claim":
+                kinds = json.loads(request.content)["kinds"]
+                self.calls.append((request.url.path, {"kinds": kinds}))
+                job = next((j for j in self.jobs if j["kind"] in kinds), None)
+                if job:
+                    self.jobs.remove(job)
+                return httpx.Response(200, json={"job": job})
+            return super().__call__(request)
+
+    video = lambda i: {"id": f"v{i}", "kind": "video", "payload": {}, "file_name": None}
+    bank = lambda i: {"id": f"b{i}", "kind": "question_bank", "payload": {}, "file_name": None}
+    server = KindServer([video(0), video(1), bank(0), video(2), video(3), video(4), bank(1)], {})
+    w = worker(server, tmp_path)
+    w.max_videos = 3
+    w._run = lambda *a, **kw: {}
+    w.serve(concurrency=3, once=True)
+    done = {p.split("/")[-2] for p, _ in server.calls if p.endswith("/result")}
+    assert done == {"v0", "v1", "v2", "b0", "b1"}
+    assert [j["id"] for j in server.jobs] == ["v3", "v4"]
+    assert w.videos_claimed == 3
+
+
 def test_failed_review_costs_count_toward_the_worker_budget(tmp_path):
     from syllabyte_common.llm import DEFAULT_MODEL
     from syllabyte_common.models import LLMCallRecord
