@@ -35,6 +35,10 @@ from animation_agent.manim_prompt import (
     BEAT_OVERRUN_TOLERANCE_SECONDS,
     GRID_DIAGRAM,
 )
+from animation_agent.video_fonts import use_video_fonts
+
+# every segment imports this module first: its text is drawn in the bundled fonts, the same width on any machine
+use_video_fonts()
 
 GRID_ROWS = ["A", "B", "C", "D", "E", "F"]
 GRID_COLS = ["1", "2", "3", "4", "5", "6"]

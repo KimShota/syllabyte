@@ -47,7 +47,7 @@ from manim import (
 )
 
 from animation_agent.frame import scene_safe_size
-from animation_agent.layout_audit import BACKGROUND_ATTR
+from animation_agent.layout_audit import BACKGROUND_ATTR, MIN_FONT_SIZE
 from manim import DashedLine, RoundedRectangle
 
 from animation_agent.scene import diagram_layout as D
@@ -55,9 +55,12 @@ from animation_agent.scene.api import GRAPH_LAYOUTS
 from animation_agent.scene import layout as L
 from animation_agent.scene import math_layout as M
 from animation_agent.scene import text_layout as T
+from animation_agent.video_fonts import MONO as VIDEO_MONO, use_video_fonts
+
+use_video_fonts()  # every picture's text in the bundled fonts (also done by animation_agent.layout, which scenes import)
 
 FONT = 30
-MONO = "Menlo"
+MONO = VIDEO_MONO  # Menlo's widths (code_layout measures on them), on every machine
 STYLE_COLOUR = {None: WHITE, "current": YELLOW, "visited": TEAL, "found": GREEN, "compare": ORANGE, "red": RED,
                 "grey": GREY_C, "new": YELLOW, "blue": BLUE_C}
 CURVE_COLOURS = (BLUE_C, ORANGE, PINK, TEAL)  # unstyled curves, in the order they were drawn
@@ -94,6 +97,22 @@ def _same_parts(a: VMobject, b: VMobject) -> bool:
     if len(a.submobjects) != len(b.submobjects) or a.has_points() != b.has_points():
         return False
     return all(_same_parts(x, y) for x, y in zip(a.submobjects, b.submobjects))
+
+
+def _fit(m: VMobject, room: float, font: float) -> VMobject:
+    """Text wider than its `room` shrunk to fit, never below the audit's smallest legible font. The layouts size boxes
+    and cells from estimated widths; this keeps a label inside its box when an estimate falls short."""
+    if room > 0 and m.width > room:
+        m.scale(max(room / m.width, MIN_FONT_SIZE / font))
+    return m
+
+
+def _box_room(shape: str, w: float, k: float) -> float:
+    """The width a flow box keeps for its text (diagram_layout.box_size, undone), with up to 0.08 of each side's
+    padding to spare."""
+    inner = (w / 1.55 if shape == "diamond" else w / 1.25 if shape == "cloud" else w / 1.12 if shape == "double"
+             else w - (D.ICON_H + 0.1) * k if shape in D.ICON_SHAPES else w)
+    return inner - 2 * (D.BOX_PAD_X - 0.08) * k
 
 
 def _text(s: str, colour=WHITE, mono: bool = False) -> Text:
@@ -265,7 +284,7 @@ class PictureRunner:
                 while label.width > 0.74 * size and font > FONT:  # a margin inside the box
                     font -= 2
                     label = Text(v, font_size=font, color=colour)
-                group.add(label)
+                group.add(_fit(label, 0.86 * size, font))
             out[f"{name}:cell:{i}"] = group.move_to([x, y, 0])
             if view["index"]:
                 idx = _text(str(i), GREY_B)
@@ -764,7 +783,8 @@ class PictureRunner:
                 # outline)
                 ink = readable_on(fill) if f"{r},{c}" in heat else colour
                 if text:
-                    out[f"{name}:val:{r},{c}"] = Text(text, font_size=font, color=ink).move_to([x, y, 0])
+                    out[f"{name}:val:{r},{c}"] = _fit(Text(text, font_size=font, color=ink), w - 0.12, font).move_to(
+                        [x, y, 0])
                 if style:  # inside the cell, so it never covers a neighbour's border
                     out[f"{name}:mark:{r},{c}"] = Rectangle(width=w - 0.08, height=h - 0.08, stroke_color=colour,
                                                             stroke_width=4, fill_opacity=0).move_to([x, y, 0])
@@ -780,7 +800,8 @@ class PictureRunner:
                     [lay.name_x, lay.row_y(r, snap), 0])
         for c, text in enumerate(view["col_names"] or []):
             if text:
-                out[f"{name}:colname:{c}"] = Text(text, font_size=font, color=GREY_B).move_to([lay.x[c], lay.head_y, 0])
+                out[f"{name}:colname:{c}"] = _fit(Text(text, font_size=font, color=GREY_B), lay.w[c] - 0.08,
+                                                  font).move_to([lay.x[c], lay.head_y, 0])
 
     @staticmethod
     def _lines(text: str, font: int, colour) -> VGroup:
@@ -814,7 +835,7 @@ class PictureRunner:
                         group.add(t)
                 out[f"{name}:box:{key}"] = group
                 continue
-            text = self._lines(b["text"], font, colour)
+            text = _fit(self._lines(b["text"], font, colour), _box_room(b["shape"], w, k), font)
             if b["shape"] in D.ICON_SHAPES:
                 icon_x = c[0] - w / 2 + D.BOX_PAD_X * k + D.ICON_H * k / 2
                 shape.add(_icon(b["shape"], icon_x, c[1], D.ICON_H * k, colour))
