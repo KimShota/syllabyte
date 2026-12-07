@@ -42,7 +42,7 @@ export default function DeleteAccount() {
     } catch (cause) {
       setError(cause instanceof ApiError && cause.status === 0
         ? "Can't reach the server, so nothing was deleted. Check your connection and try again."
-        : "Your account wasn't deleted. Try again, or report the problem.");
+        : "Your account wasn't deleted. Try again in a moment.");
       setBusy(false);
     }
   }

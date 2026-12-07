@@ -107,8 +107,7 @@ export default function Profile() {
               chevron
               onPress={() => router.push({ pathname: "/course/[courseId]/files", params: { courseId: COURSE.id } })}
             /> : null}
-            <Group label="Help" />
-            <Row icon="flag" label="Report a problem" chevron onPress={() => router.push("/report")} />
+            {REMOTE ? <Group label="Account" /> : null}
             {REMOTE ? <Row icon="delete-outline" label="Delete account" chevron onPress={() => router.push("/delete-account")} /> : null}
             <Pressable
               accessibilityRole="button"
