@@ -21,7 +21,7 @@ import {
 } from "../logic/playlist";
 import { changesCount, tailoringRows } from "../logic/receipt";
 import { weekOf } from "../logic/time";
-import { kuEmphasis, lastEmphasis, studentTone } from "../logic/videoRequests";
+import { kuEmphasis, kuTone, lastEmphasis, studentTone } from "../logic/videoRequests";
 import { getState, isOnboarded, mutate, now } from "../store";
 import { EMPHASES, TONES } from "../types";
 import type {
@@ -170,9 +170,14 @@ function pinMade(s: ReturnType<typeof S>, kuId: string): void {
   const emphasis = kuEmphasis(fixtures().course, s.sittings, kuId);
   const { [kuId]: _e, ...otherEmphases } = s.made_emphasis ?? {};
   s.made_emphasis = emphasis !== "balanced" ? { ...otherEmphases, [kuId]: emphasis } : otherEmphases;
-  const tone = studentTone(s.settings);
+  const tone = kuTone(fixtures().course, s.sittings, kuId, studentTone(s.settings));
   const { [kuId]: _t, ...otherTones } = s.made_tone ?? {};
   s.made_tone = tone !== "casual" ? { ...otherTones, [kuId]: tone } : otherTones;
+}
+
+/** A sitting's tone is the setting at its first answer (or its end), kept through later changes (plan/dialogue-tone-plan.md). */
+function fixTone(s: ReturnType<typeof S>, id: string): void {
+  s.sittings[id].tone ??= studentTone(s.settings);
 }
 
 function rebuildPlaylist(keepManual = false): void {
@@ -500,6 +505,7 @@ export const mockApi: Api = {
     addResponse(item, choice, { latencyMs });
     mutate((s) => {
       s.sittings[id].answered_ids.push(itemId);
+      fixTone(s, id);
     });
     if (cfg().questions_on_demand && S().sittings[id].kind === "lecture" && next.role === "new" && item.ku_id) {
       const kuId = item.ku_id;
@@ -521,6 +527,7 @@ export const mockApi: Api = {
     mutate((s) => {
       s.sittings[id].finished_at = now();
       s.sittings[id].week = week();
+      fixTone(s, id);
     });
     if (st.kind === "week0") {
       publishLevels("baseline");
@@ -580,6 +587,7 @@ export const mockApi: Api = {
       s.picked_own = true;
       s.sittings.week0.finished_at = now();
       s.sittings.week0.week = week();
+      fixTone(s, "week0");
     });
     rebuildPlaylist();
     track("level_corrected", { type: "all_kus" }, { to: level, source_screen: "onboarding_pick_own", at_question: fromQuestion });

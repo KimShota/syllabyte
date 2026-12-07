@@ -221,7 +221,7 @@ function ToneSetting({ tone }: { tone: Tone }) {
         })}
       </View>
       <T variant="caption" color={colors.onSurfaceVariant}>
-        Applies to videos made from now on. Videos you already have stay as they are.
+        Applies from your next lecture. A lecture you&apos;ve started keeps the style it started with.
       </T>
       {error ? (
         <T variant="caption" color={colors.error}>

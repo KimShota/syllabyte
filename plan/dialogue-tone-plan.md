@@ -11,6 +11,8 @@ talk, on the profile screen, under "How should the characters speak?":
 
 - 2026-12-04 (user): chosen once, as a setting on the profile screen (not before each check); casual by default;
   changeable at any time; it applies to videos made from then on.
+- 2026-12-07 (user): a change applies from the next lecture. The lecture a student has started keeps its tone for
+  all its videos, and no video is made again in the new tone.
 - 2026-12-04 (user): everything else is preserved. Same two characters, same tutoring frame (objective, questions,
   the peer's planned wrong idea and its kind correction, the predict line, the restatement), same pictures, same
   length, level and explanation emphasis. Only how the lines are said changes.
@@ -21,11 +23,13 @@ talk, on the profile screen, under "How should the characters speak?":
 - **Where it is kept.** `AppSettings.dialogue_tone` (`casual` | `academic`; missing = casual), in the student's
   profile, so one setting covers all their courses. A change is logged as a `tone_chosen` event
   (`{tone, from}`).
-- **Which videos it reaches.** A KU's video is asked for in the student's tone when it is first needed
-  (core `videoRequests(..., tone)`). Once a made video reaches the student it is pinned (`made_tone`, beside `made`
-  and `made_emphasis`), so a video they have keeps its tone. A change asks for the videos not made yet in the new
-  tone; requests already queued in the old tone are kept (a classmate may want them, the worker may have started),
-  so a change mid-lecture can make a few extra videos.
+- **Which videos it reaches.** 2026-12-07 (user): per lecture, like the emphasis. A lecture check's first answer
+  (or its end, if it ends with none) fixes the tone on the sitting (`SittingState.tone`), and every video of that
+  lecture is asked for, made and shown in it (core `kuTone`, from the same sitting `kuEmphasis` uses). A change of
+  setting after that waits for the next lecture the student starts: nothing queued or being made is asked for
+  again, so no video is made twice. Once a made video reaches the student it is pinned (`made_tone`, beside `made`
+  and `made_emphasis`). Sittings from before this have no tone and follow the setting, as before.
+  (Earlier, a change asked again for every video not made yet, in the new tone.)
 - **Server.** `tone` joins the key of `video_requests` and `videos` (an old database is rebuilt with every row
   casual). Job ids: `ku|level`, `ku|level|formal` as before; `ku|level|<emphasis>|academic` for academic. Folders and
   media paths: `L2`, `L2-formal`, `L2-academic`, `L2-formal-academic` (`videoVariant`, `parseVariant`). The video

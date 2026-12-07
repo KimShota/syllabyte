@@ -489,6 +489,12 @@ export interface SittingState {
   emphasis?: Emphasis;
   /** a researcher's changes to `emphasis` after it was fixed, oldest first (support cases; apps/server/src/emphasis.ts) */
   emphasis_changes?: { from: Emphasis | null; to: Emphasis; at: number; by: "researcher" }[];
+  /**
+   * How this sitting's videos' characters talk (plan/dialogue-tone-plan.md): the student's setting at its first answer
+   * (or when it ended without one), fixed from then on. A later change of setting reaches the next lecture. Missing on
+   * sittings not started yet, and on ones from before tones were fixed: their videos follow the setting.
+   */
+  tone?: Tone;
 }
 
 /** What a student asks videos to stress: intuition, a balance, or formal detail (plan/explanation-emphasis-plan.md). */
@@ -526,7 +532,7 @@ export interface PlaylistState {
 export interface AppSettings {
   captions: boolean;
   weekly_email: boolean;
-  /** how the characters of videos made from now on talk (plan/dialogue-tone-plan.md); missing = casual */
+  /** how the characters talk in the videos of the lectures started from now on (plan/dialogue-tone-plan.md); missing = casual */
   dialogue_tone?: Tone;
 }
 

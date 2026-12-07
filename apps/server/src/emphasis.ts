@@ -21,8 +21,8 @@ const cell = (v: unknown) => {
 /**
  * One "sitting" row per lecture check (its emphasis; chosen=false when it predates the choice and counts as balanced),
  * then one "video" row per KU whose video was made for the student, with the emphasis and the dialogue tone
- * (plan/dialogue-tone-plan.md; on a sitting row: the student's tone setting now) it was made with. Consenting
- * participants only, every course they are in.
+ * (plan/dialogue-tone-plan.md) it was made with. A sitting row's tone: fixed at its first answer, else the student's
+ * setting now. Consenting participants only, every course they are in.
  */
 export function emphasisCsv(db: Db): string {
   const lines = [COLUMNS.join(",")];
@@ -41,7 +41,7 @@ export function emphasisCsv(db: Db): string {
         push({
           row: "sitting", ...who, course_id: d.course_id, lecture_n: st.lecture_n, sitting_id: st.id, ku_id: null, level: null,
           emphasis: st.emphasis ?? "balanced", chosen: Boolean(st.emphasis), changed_by_researcher: Boolean(st.emphasis_changes?.length),
-          started_at: iso(st.started_at), answered: st.answered_ids.length, finished_at: iso(st.finished_at), tone: setting,
+          started_at: iso(st.started_at), answered: st.answered_ids.length, finished_at: iso(st.finished_at), tone: st.tone ?? setting,
         });
       }
       for (const [ku, level] of Object.entries(doc.made ?? {})) {
