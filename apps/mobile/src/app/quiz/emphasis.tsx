@@ -51,9 +51,9 @@ export default function EmphasisChoice() {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={{ gap: 6 }}>
           <T variant="eyebrow" color={colors.primary}>{lecture ? `Lecture ${lectureNumber(lecture)} videos` : "Your videos"}</T>
-          <T variant="titleMobile" accessibilityRole="header">How should the videos explain things?</T>
+          <T variant="titleMobile" accessibilityRole="header">How do you want videos to explain?</T>
           <T variant="body" color={colors.onSurfaceVariant}>
-            Applies to this lecture&apos;s videos. You can choose again next lecture.
+            Choose the explanation style of videos.
           </T>
         </View>
         <View style={{ gap: 12 }} accessibilityRole="radiogroup">
