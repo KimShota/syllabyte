@@ -22,6 +22,7 @@ narration length, sentence by sentence, not the other way around.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -81,6 +82,32 @@ def _attach_punctuation(tokens: list[tuple[str, float | None, float | None]]) ->
     return words
 
 
+def parallel_voices() -> bool:
+    """Whether videos speak their lines at the same time (SYLLABYTE_TTS_PARALLEL=on). Off by default: one video's whole
+    narration at a time. On the 4-core worker (deploy/worker/tts_bench.py, 2026-12-07) speaking three videos at once
+    made the same speech per second (2.9 vs 2.9-3.2 s/s: the cores were already full) but held back the first video's
+    voice until all three were done (52 s instead of 20 s). It may pay off on a machine with more cores than one line
+    uses; measure with tts_bench.py first."""
+    return os.environ.get("SYLLABYTE_TTS_PARALLEL", "off").strip().lower() == "on"
+
+
+# Turning text into sounds (Kokoro's English G2P: misaki, spaCy and espeak-ng for unknown words) isn't thread-safe:
+# two threads starting it together aborted the process. It is quick next to the voice model, so only it, the
+# pipelines' creation and their voice caches go one thread at a time; the model then speaks for several lines at once
+# (it keeps no state between calls).
+_TEXT_LOCK = threading.RLock()
+
+
+def _set_torch_threads() -> None:
+    """SYLLABYTE_TTS_THREADS: how many cores one line's voice may use (PyTorch's default is all of them, which three
+    videos speaking at once would fight over)."""
+    n = os.environ.get("SYLLABYTE_TTS_THREADS", "").strip()
+    if n.isdigit() and int(n) > 0:
+        import torch
+
+        torch.set_num_threads(int(n))
+
+
 class KokoroBackend:
     def __init__(self, voice: str = DEFAULT_KOKORO_VOICE):
         self.voice = voice
@@ -89,13 +116,39 @@ class KokoroBackend:
     def _pipeline(voice: str):
         # A Kokoro voice id starts with its accent's language code ("a" American, "b" British).
         lang_code = voice[0]
-        if lang_code not in _kokoro_pipelines:
-            from kokoro import KPipeline
+        with _TEXT_LOCK:
+            if lang_code not in _kokoro_pipelines:
+                from kokoro import KPipeline
 
-            # one model for every accent: each pipeline loaded its own copy (the cast speaks American and British)
-            shared = next((p.model for p in _kokoro_pipelines.values() if p.model is not None), True)
-            _kokoro_pipelines[lang_code] = KPipeline(lang_code=lang_code, repo_id="hexgrad/Kokoro-82M", model=shared)
-        return _kokoro_pipelines[lang_code]
+                _set_torch_threads()
+                # one model for every accent: each pipeline loaded its own copy (the cast speaks American and British)
+                shared = next((p.model for p in _kokoro_pipelines.values() if p.model is not None), True)
+                _kokoro_pipelines[lang_code] = KPipeline(lang_code=lang_code, repo_id="hexgrad/Kokoro-82M", model=shared)
+            return _kokoro_pipelines[lang_code]
+
+    @staticmethod
+    def _results(pipe, text: str, voice: str):
+        """What `pipe(text, voice=voice)` yields, with the text-to-sounds step under _TEXT_LOCK and the voice model
+        outside it. English only (the cast's voices); another language goes through Kokoro whole, under the lock."""
+        from kokoro import KPipeline
+
+        if pipe.lang_code not in "ab":
+            with _TEXT_LOCK:
+                yield from list(pipe(text, voice=voice))
+            return
+        with _TEXT_LOCK:
+            pack = pipe.load_voice(voice).to(pipe.model.device)
+            pieces = []
+            for i, graphemes in enumerate(re.split(r"\n+", text.strip())):  # Kokoro's own split_pattern
+                if not graphemes.strip():
+                    continue
+                _, tokens = pipe.g2p(graphemes)
+                pieces += [(i, gs, ps[:510], tks) for gs, ps, tks in pipe.en_tokenize(tokens) if ps]
+        for i, gs, ps, tks in pieces:
+            output = KPipeline.infer(pipe.model, ps, pack, 1)
+            if output.pred_dur is not None:
+                KPipeline.join_timestamps(tks, output.pred_dur)
+            yield KPipeline.Result(graphemes=gs, phonemes=ps, tokens=tks, output=output, text_index=i)
 
     def synthesize_words(self, text: str, out_wav_path: Path, voice: str | None = None) -> tuple[float, list[WordTiming]]:
         import numpy as np
@@ -103,7 +156,9 @@ class KokoroBackend:
         voice = voice or self.voice
         chunks, tokens = [], []
         offset = 0.0
-        for result in self._pipeline(voice)(text, voice=voice):
+        pipe = self._pipeline(voice)
+        results = self._results(pipe, text, voice) if parallel_voices() else pipe(text, voice=voice)
+        for result in results:
             if result.audio is None:
                 continue
             audio = result.audio.numpy()
@@ -148,31 +203,110 @@ class SayBackend:
         return info.frames / info.samplerate
 
 
+ELEVENLABS_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}/with-timestamps"
+# eleven_multilingual_v2: ElevenLabs' most natural long-form voice ($0.08 per 1,000 characters on 2026-12-07);
+# eleven_flash_v2_5 is about half the price and faster, a little flatter. SYLLABYTE_ELEVENLABS_MODEL picks another.
+DEFAULT_ELEVENLABS_MODEL = "eleven_multilingual_v2"
+
+
+def elevenlabs_words(alignment: dict | None, text: str, duration: float) -> list[WordTiming]:
+    """Each word's timing from ElevenLabs' per-character alignment (characters with their start and end seconds):
+    a word runs from its first character's start to its last character's end, punctuation included, like Kokoro's
+    words after _attach_punctuation. Without an alignment, estimated from word length."""
+    if not alignment or not alignment.get("characters"):
+        return estimate_words(text, duration)
+    words: list[WordTiming] = []
+    current, start, end = "", 0.0, 0.0
+    for ch, s, e in zip(alignment["characters"], alignment["character_start_times_seconds"],
+                        alignment["character_end_times_seconds"]):
+        if ch.isspace():
+            if current:
+                words.append(WordTiming(word=current, start=start, end=end))
+            current = ""
+            continue
+        if not current:
+            start = s
+        current += ch
+        end = e
+    if current:
+        words.append(WordTiming(word=current, start=start, end=end))
+    return words or estimate_words(text, duration)
+
+
+class ElevenLabsError(RuntimeError):
+    def __init__(self, message: str, out_of_credits: bool = False):
+        super().__init__(message)
+        self.out_of_credits = out_of_credits
+
+
+def _out_of_credits(body: str) -> bool:
+    """ElevenLabs' answer when the account's credits (or the key's credit limit) are used up: its error names the
+    quota or the credits (e.g. "quota_exceeded")."""
+    body = body.lower()
+    return "quota" in body or "credit" in body
+
+
 class ElevenLabsBackend:
+    """ElevenLabs over its HTTP API (no SDK needed): each line's audio and every character's timing in one call, so
+    the dialogue's captions follow the words as Kokoro's do. Needs ELEVENLABS_API_KEY. `voice` is an ElevenLabs voice
+    id: the cast's `elevenlabs_voice` (syllabyte_common/cast.py). It runs on ElevenLabs' servers, so it needs no
+    lock and leaves this machine's cores to the animation."""
+
+    SAMPLE_RATE = 24000  # pcm_24000: raw 16-bit mono, allowed on every plan
+
     def __init__(self, voice_id: str | None = None):
-        import os
-
-        from elevenlabs.client import ElevenLabs  # requires `uv sync --extra elevenlabs`
-
-        api_key = os.environ.get("ELEVENLABS_API_KEY")
-        if not api_key:
+        self.api_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+        if not self.api_key:
             raise RuntimeError("ELEVENLABS_API_KEY is not set")
-        self.client = ElevenLabs(api_key=api_key)
-        self.voice_id = voice_id or "21m00Tcm4TlvDq8ikWAM"  # "Rachel", a default stock voice
+        self.voice_id = voice_id
+        self.model = os.environ.get("SYLLABYTE_ELEVENLABS_MODEL", "").strip() or DEFAULT_ELEVENLABS_MODEL
 
-    def synthesize(self, text: str, out_wav_path: Path, voice: str | None = None) -> float:
-        out_wav_path.parent.mkdir(parents=True, exist_ok=True)
-        audio_bytes = b"".join(
-            self.client.text_to_speech.convert(
-                voice_id=self.voice_id, text=text, output_format="pcm_24000"
-            )
-        )
+    def _request(self, text: str, voice_id: str) -> dict:
+        import time
+
+        import httpx
+
+        last = None
+        for attempt in range(6):  # 429 (more at once than the plan allows: Free is low) and 5xx: wait, up to ~1 min
+            try:
+                r = httpx.post(
+                    ELEVENLABS_URL.format(voice_id=voice_id),
+                    params={"output_format": f"pcm_{self.SAMPLE_RATE}"},
+                    headers={"xi-api-key": self.api_key},
+                    json={"text": text, "model_id": self.model},
+                    timeout=60,
+                )
+            except httpx.TransportError as e:
+                last = f"{type(e).__name__}: {e}"
+            else:
+                if r.status_code == 200:
+                    return r.json()
+                last = f"HTTP {r.status_code}: {r.text[:300]}"
+                if _out_of_credits(r.text):  # waiting won't help: the account needs credits
+                    raise ElevenLabsError(f"ElevenLabs is out of credits ({last})", out_of_credits=True)
+                if r.status_code != 429 and r.status_code < 500:
+                    break
+            time.sleep(2 ** attempt)
+        raise ElevenLabsError(f"ElevenLabs couldn't speak a line ({last})")
+
+    def synthesize_words(self, text: str, out_wav_path: Path, voice: str | None = None) -> tuple[float, list[WordTiming]]:
+        import base64
+
         import numpy as np
 
-        audio = np.frombuffer(audio_bytes, dtype=np.int16).astype("float32") / 32768.0
-        sf.write(str(out_wav_path), audio, 24000)
-        info = sf.info(str(out_wav_path))
-        return info.frames / info.samplerate
+        voice_id = voice or self.voice_id
+        if not voice_id:
+            raise RuntimeError("no ElevenLabs voice: set elevenlabs_voice for both characters in the cast file")
+        data = self._request(text, voice_id)
+        pcm = base64.b64decode(data["audio_base64"])
+        audio = np.frombuffer(pcm, dtype="<i2").astype("float32") / 32768.0
+        out_wav_path.parent.mkdir(parents=True, exist_ok=True)
+        sf.write(str(out_wav_path), audio, self.SAMPLE_RATE)
+        duration = len(audio) / self.SAMPLE_RATE
+        return duration, elevenlabs_words(data.get("alignment"), text, duration)
+
+    def synthesize(self, text: str, out_wav_path: Path, voice: str | None = None) -> float:
+        return self.synthesize_words(text, out_wav_path, voice)[0]
 
 
 def get_backend(name: str) -> TTSBackend:
@@ -191,7 +325,7 @@ def get_backend(name: str) -> TTSBackend:
 
 
 def _synthesize_beat(backend: TTSBackend, text: str, path: Path, voice: str | None) -> list[WordTiming]:
-    if isinstance(backend, KokoroBackend):
+    if isinstance(backend, (KokoroBackend, ElevenLabsBackend)):
         return backend.synthesize_words(text, path, voice)[1]
     return estimate_words(text, backend.synthesize(text, path, voice))
 
@@ -200,6 +334,7 @@ def _synthesize_beat(backend: TTSBackend, text: str, path: Path, voice: str | No
 # check rewrote one) is spoken again only where it changed.
 _BEAT_CACHE: dict[tuple, tuple] = {}
 _BEAT_CACHE_MAX = 400
+_BEAT_CACHE_LOCK = threading.Lock()  # several videos speak at once
 
 
 def _synthesize_beats(
@@ -219,17 +354,20 @@ def _synthesize_beats(
     for j, beat in enumerate(seg.beats):
         voice = voices[j] if voices else None
         key = (type(backend).__name__, voice, beat.narration)
-        if key in _BEAT_CACHE:  # spoken already (the voices start before the line check; it rewrites few lines)
-            audio, sample_rate, beat_words = _BEAT_CACHE[key]
+        with _BEAT_CACHE_LOCK:
+            cached = _BEAT_CACHE.get(key)
+        if cached is not None:  # spoken already (the voices start before the line check; it rewrites few lines)
+            audio, sample_rate, beat_words = cached
             words.append(beat_words)
         else:
             beat_path = wav_path.with_name(f"{wav_path.stem}_beat_{j}.wav")
             words.append(_synthesize_beat(backend, beat.narration, beat_path, voice))
             audio, sample_rate = sf.read(str(beat_path), dtype="float32")
             beat_path.unlink(missing_ok=True)
-            _BEAT_CACHE[key] = (audio, sample_rate, words[-1])
-            while len(_BEAT_CACHE) > _BEAT_CACHE_MAX:
-                _BEAT_CACHE.pop(next(iter(_BEAT_CACHE)))
+            with _BEAT_CACHE_LOCK:
+                _BEAT_CACHE[key] = (audio, sample_rate, words[-1])
+                while len(_BEAT_CACHE) > _BEAT_CACHE_MAX:
+                    _BEAT_CACHE.pop(next(iter(_BEAT_CACHE)))
         if j < len(seg.beats) - 1:
             gap_seconds = gaps[j] if gaps else BEAT_GAP_SECONDS
             gap = np.zeros((int(gap_seconds * sample_rate), *audio.shape[1:]), dtype="float32")
@@ -241,13 +379,14 @@ def _synthesize_beats(
     return durations, words
 
 
-def _dialogue_voices_and_gaps(script: DialogueScript, i: int) -> tuple[list[str], list[float]]:
-    """Segment i's beats in their speakers' voices, with a short pause where the other character takes over."""
+def _dialogue_voices_and_gaps(script: DialogueScript, i: int, backend_name: str = "kokoro") -> tuple[list[str], list[float]]:
+    """Segment i's beats in their speakers' voices (for ElevenLabs, the cast's elevenlabs_voice), with a short pause
+    where the other character takes over."""
     from syllabyte_common.cast import load_cast
 
     cast = load_cast()
     beats = script.segments[i].beats
-    voices = [cast.of(b.speaker).voice for b in beats]
+    voices = [cast.voice_for(b.speaker, backend_name) for b in beats]
     gaps = [
         QUESTION_GAP_SECONDS if b.step == "predict"
         else SPEAKER_GAP_SECONDS if j + 1 < len(beats) and beats[j + 1].speaker != b.speaker else BEAT_GAP_SECONDS
@@ -256,8 +395,10 @@ def _dialogue_voices_and_gaps(script: DialogueScript, i: int) -> tuple[list[str]
     return voices, gaps
 
 
-# One synthesis at a time per process: Kokoro's phonemizer (espeak-ng) isn't thread-safe, and two threads
-# initialising it at once abort the whole process (seen with two video_jobs workers starting their voices together).
+# Unless SYLLABYTE_TTS_PARALLEL=on (then only _TEXT_LOCK): one video's whole narration at a time per process, which
+# also gets each video its voice sooner on a machine whose cores one video already fills. Kokoro's phonemizer
+# (espeak-ng) isn't thread-safe, and two threads initialising it at once aborted the whole process (seen with two
+# video_jobs workers starting their voices together).
 _SYNTH_LOCK = threading.Lock()
 
 
@@ -282,10 +423,11 @@ def _offline_if_cached(repo_id: str = "hexgrad/Kokoro-82M") -> None:
 def warm_voices(voices: list[str], backend_name: str = "kokoro") -> None:
     """Loads the voice model, its phonemizer and each voice by speaking one short word in it, so the narration
     starts speaking at once when the lines are ready (in a timed run the model, its files and its phonemizer took
-    about 8 s of the voices' 19 s). Under the synthesis lock, so a synthesis that starts meanwhile waits for it."""
+    about 8 s of the voices' 19 s). Under the text lock (the synthesis lock when voices aren't parallel), so a
+    synthesis that starts meanwhile waits for the model and phonemizer to be loaded."""
     if backend_name != "kokoro":
         return
-    with _SYNTH_LOCK:
+    with (_TEXT_LOCK if parallel_voices() else _SYNTH_LOCK):
         _offline_if_cached()
         backend = get_backend(backend_name)
         import tempfile
@@ -312,18 +454,69 @@ def synthesize_segments(
     script: Script, audio_dir: Path, backend_name: str = "kokoro", on_segment=None,
 ) -> list[SegmentAudio]:
     """Every segment's narration. `on_segment(i, audio)` is called as each one is done, so its render can start
-    while the rest are spoken."""
+    while the rest are spoken. One video speaks at a time unless SYLLABYTE_TTS_PARALLEL=on (parallel_voices), or the
+    voice is ElevenLabs' (its servers speak, so videos needn't wait for each other)."""
+    if backend_name == "elevenlabs":
+        return _synthesize_with_fallback(script, audio_dir, on_segment)
+    if parallel_voices():
+        return _synthesize_segments(script, audio_dir, backend_name, on_segment)
     with _SYNTH_LOCK:
         return _synthesize_segments(script, audio_dir, backend_name, on_segment)
 
 
-def _synthesize_segments(script: Script, audio_dir: Path, backend_name: str, on_segment=None) -> list[SegmentAudio]:
+# When ElevenLabs said it was out of credits (time.monotonic()): until then plus ELEVENLABS_RETRY_SECONDS, videos
+# speak with Kokoro without asking it, so a used-up account doesn't cost every line a refused call. After that
+# ElevenLabs is asked again (the credits may have been topped up).
+_ELEVENLABS_OUT_SINCE: float | None = None
+ELEVENLABS_RETRY_SECONDS = 15 * 60
+
+
+def _elevenlabs_resting() -> bool:
+    import time
+
+    return _ELEVENLABS_OUT_SINCE is not None and time.monotonic() - _ELEVENLABS_OUT_SINCE < ELEVENLABS_RETRY_SECONDS
+
+
+def _synthesize_with_fallback(script: Script, audio_dir: Path, on_segment=None) -> list[SegmentAudio]:
+    """ElevenLabs' voices, and Kokoro's for every segment from the one ElevenLabs couldn't speak (out of credits, a
+    missing key, an outage after its retries): the video is made either way, its voices switching there. Kokoro
+    speaks under _SYNTH_LOCK, as it does for its own videos."""
+    global _ELEVENLABS_OUT_SINCE
+    import time
+
+    def kokoro(start: int, t: float) -> list[SegmentAudio]:
+        if parallel_voices():
+            return _synthesize_segments(script, audio_dir, "kokoro", on_segment, start, t)
+        with _SYNTH_LOCK:
+            return _synthesize_segments(script, audio_dir, "kokoro", on_segment, start, t)
+
+    if _elevenlabs_resting():
+        print("[tts] ElevenLabs was out of credits a little while ago: speaking this video with Kokoro", flush=True)
+        return kokoro(0, 0.0)
+    done: list[SegmentAudio] = []
+    try:
+        _synthesize_segments(script, audio_dir, "elevenlabs", on_segment, results=done)
+        return done
+    except Exception as e:  # noqa: BLE001  any failure: the video still gets its voices, from Kokoro
+        if getattr(e, "out_of_credits", False):
+            _ELEVENLABS_OUT_SINCE = time.monotonic()
+        print(f"[tts] {e}: speaking segment {len(done)} on with Kokoro", flush=True)
+        return done + kokoro(len(done), done[-1].srt_end if done else 0.0)
+
+
+def _synthesize_segments(
+    script: Script, audio_dir: Path, backend_name: str, on_segment=None, start: int = 0, t: float = 0.0,
+    results: list[SegmentAudio] | None = None,
+) -> list[SegmentAudio]:
+    """Segments `start` on (the narration so far ending at `t` seconds), each appended to `results` as it is done."""
     backend = get_backend(backend_name)
-    results: list[SegmentAudio] = []
-    t = 0.0
+    results = [] if results is None else results
     for i, seg in enumerate(script.segments):
+        if i < start:
+            continue
         wav_path = audio_dir / f"seg_{i}.wav"
-        voices, gaps = _dialogue_voices_and_gaps(script, i) if isinstance(script, DialogueScript) else (None, None)
+        voices, gaps = (_dialogue_voices_and_gaps(script, i, backend_name) if isinstance(script, DialogueScript)
+                        else (None, None))
         beat_durations, beat_words = _synthesize_beats(backend, seg, wav_path, voices, gaps)
         duration = sum(beat_durations)
         results.append(

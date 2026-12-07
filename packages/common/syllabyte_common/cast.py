@@ -12,6 +12,8 @@ that one file and its images:
     }
 
 `voice` is a Kokoro voice id; its first letter is its accent ("a" American, "b" British).
+`elevenlabs_voice` (optional) is the ElevenLabs voice id the character speaks in when the videos' voices come from
+ElevenLabs (SYLLABYTE_TTS=elevenlabs on the worker; animation_agent/tts.py ElevenLabsBackend).
 `caption_colour` (optional, "#RRGGBB") is the colour of that character's captions, so a viewer can tell who is
 speaking from the words alone. Left out, the explainer's are white and the peer's pale lavender: both stay apart
 from the colour-key colours (models.KeyColour) that captions use for the diagram's terms.
@@ -39,6 +41,7 @@ class Character(BaseModel):
     name: str
     image: str  # file in the cast directory: a PNG with a transparent background
     voice: str  # Kokoro voice id
+    elevenlabs_voice: str | None = None  # ElevenLabs voice id, for SYLLABYTE_TTS=elevenlabs
     side: Literal["left", "right"]
     caption_colour: str | None = None  # "#RRGGBB"; None: the role's default (DEFAULT_CAPTION_COLOURS)
 
@@ -49,6 +52,15 @@ class Cast(BaseModel):
 
     def of(self, speaker: Speaker) -> Character:
         return self.explainer if speaker == "explainer" else self.peer
+
+    def voice_for(self, speaker: Speaker, backend: str = "kokoro") -> str:
+        """The voice `speaker` speaks in with `backend` ("elevenlabs": the elevenlabs_voice; otherwise Kokoro's)."""
+        character = self.of(speaker)
+        if backend != "elevenlabs":
+            return character.voice
+        if not character.elevenlabs_voice:
+            raise CastError(f"{character.name} has no elevenlabs_voice in {cast_dir() / CAST_FILE}")
+        return character.elevenlabs_voice
 
     def caption_colour(self, speaker: Speaker) -> tuple[int, int, int]:
         hex_ = (self.of(speaker).caption_colour or DEFAULT_CAPTION_COLOURS[speaker]).lstrip("#")

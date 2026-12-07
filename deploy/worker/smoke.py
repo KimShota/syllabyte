@@ -106,6 +106,18 @@ def offline() -> None:
             if seconds <= 0.5:
                 raise RuntimeError(f"{c.voice} produced {seconds:.2f} s of audio")
             took.append(f"{c.voice} {time.monotonic() - start:.1f} s")
+        if os.environ.get("SYLLABYTE_TTS", "").strip().lower() == "elevenlabs":  # the voices the videos will use
+            from animation_agent.tts import ElevenLabsBackend
+
+            eleven = ElevenLabsBackend()
+            for c in (cast.explainer, cast.peer):
+                start = time.monotonic()
+                voice = cast.voice_for("explainer" if c is cast.explainer else "peer", "elevenlabs")
+                seconds, words = eleven.synthesize_words(f"Hi, I'm {c.name}. Let's check this machine can talk.",
+                                                         out / f"eleven-{c.name}.wav", voice)
+                if seconds <= 0.5 or len(words) < 5:
+                    raise RuntimeError(f"ElevenLabs gave {c.name} {seconds:.2f} s of audio and {len(words)} timed words")
+                took.append(f"{c.name} on ElevenLabs ({eleven.model}) {time.monotonic() - start:.1f} s")
         return ", ".join(took)
 
     @check("Manim renders text and a formula")

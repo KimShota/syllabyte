@@ -11,6 +11,7 @@ server to store. A KU's video is made once per course and level and shared by ev
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -126,6 +127,8 @@ def run_video_job(
         final = make_video(
             ku, corpus, ku_dir, manifest=manifest, level=level, prereq_titles=[p["title"] for p in prereqs], style="dialogue",
             visuals="templates", skip_critic=True, on_script=on_script, emphasis=emphasis,
+            # SYLLABYTE_TTS=elevenlabs: the characters' voices from ElevenLabs (cast.json elevenlabs_voice); Kokoro else
+            **({"tts": "elevenlabs"} if os.environ.get("SYLLABYTE_TTS", "").strip().lower() == "elevenlabs" else {}),
             **({"tone": tone} if tone != "casual" else {}),
             **({"focus": focus} if focus else {}),
         )
