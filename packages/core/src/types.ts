@@ -544,7 +544,7 @@ export type EventVerb =
   | "hint_used" | "rewatch_part" | "receipt_opened" | "full_version_requested" | "about_opened"
   | "claim_slide_viewed" | "claim_verdict" | "error_reported" | "difficulty_rated" | "jol_answered"
   | "self_explanation_saved" | "next_session_answered" | "course_video_added" | "data_downloaded" | "model_reset"
-  | "study_shown" | "study_started" | "study_submitted" | "study_snoozed" | "term_opened"
+  | "study_shown" | "study_started" | "study_submitted" | "study_snoozed" | "terms_opened" | "term_opened"
   | "emphasis_chosen" | "tone_chosen";
 
 export interface AppEvent {

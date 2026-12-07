@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, Easing, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { router } from "expo-router";
 import { setStatusBarHidden } from "expo-status-bar";
@@ -13,12 +13,12 @@ import { MisconceptionCheck } from "./MisconceptionCheck";
 import type { ReadyClip } from "./misconceptionFeed";
 import { SceneView } from "./SceneView";
 import { DOUBLE_TAP_MS, SKIP_S, sideOf, tap, type Side, type TapState } from "./doubleTap";
-import { TERM_ROW_H, TermCard, TermChips } from "./TermChips";
+import { TermList } from "./TermList";
 import { useAutoHide } from "./useAutoHide";
 import { usePlayback } from "./usePlayback";
 import { api } from "@syllabyte/core/api/client";
 import { track } from "@syllabyte/core/events";
-import { termsAt } from "@syllabyte/core/logic/terms";
+import { termList } from "@syllabyte/core/logic/terms";
 import type { VideoTerm } from "@syllabyte/core/types";
 import { formatTime } from "@/data/selectors";
 import type { Ku } from "@/data/types";
@@ -78,9 +78,9 @@ export function PlayerPage({
   const [check, setCheck] = useState<"waiting" | "open" | "closed">("waiting");
   const [answered, setAnswered] = useState(false);
   const checkOpen = check === "open";
-  // a term's definition holds the video while it is read, and closing it lets the video go on as it was
-  const [termOpen, setTermOpen] = useState<VideoTerm | null>(null);
-  const pb = usePlayback(ku, { active, hold: checkOpen || !!termOpen, rate: speed });
+  // the Terms list holds the video while it is read, and closing it lets the video go on as it was
+  const [termsOpen, setTermsOpen] = useState(false);
+  const pb = usePlayback(ku, { active, hold: checkOpen || termsOpen, rate: speed });
   const cp = variant?.video.checkpoint;
   const checkDue = !!variant && !variant.checkpoint_answered && !!cp;
   if (active && check === "waiting" && checkDue && pb.time >= cp!.t) setCheck("open");
@@ -140,7 +140,7 @@ export function PlayerPage({
     setPrevActive(active);
     if (!active) {
       setSpeedOpen(false);
-      setTermOpen(null);
+      setTermsOpen(false);
       if (checkOpen && answered) setCheck("closed");
     }
   }
@@ -164,7 +164,7 @@ export function PlayerPage({
     setScrubbing(on);
     scrub(on);
   }, [scrub]);
-  const controls = useAutoHide({ active, pinned: !pb.playing || speedOpen || scrubbing || checkOpen });
+  const controls = useAutoHide({ active, pinned: !pb.playing || speedOpen || scrubbing || checkOpen || termsOpen });
   const shown = controls.shown;
   const chrome = useState(() => new Animated.Value(1))[0];
   useEffect(() => {
@@ -175,23 +175,18 @@ export function PlayerPage({
   }, [active, shown]);
   const hideable = { opacity: chrome };
 
-  // the terms just said, as chips just above the burned-in captions: the video is 9:16, fitted inside the page, and its
-  // bottom 30% is the band with the speaker and captions (animation_agent/dialogue_band.py)
-  const { width } = useWindowDimensions();
-  const videoH = Math.min(height, (width * 16) / 9);
-  const bandTop = (height - videoH) / 2 + videoH * 0.7;
-  const termRowTop = variant?.video.captions_burned_in ? bandTop - TERM_ROW_H - 6 : height - insets.bottom - 150;
-  const chips = active && !checkOpen && !termOpen ? termsAt(variant?.video.terms, pb.time, pb.playing) : [];
-  const openTerm = useCallback(
-    (t: VideoTerm) => {
-      track("term_opened", { type: "term", id: t.term }, { video: videoId, t: Math.round(pb.time * 10) / 10, playing: pb.playing });
-      setTermOpen(t);
-    },
-    [videoId, pb.time, pb.playing],
-  );
+  // the video's terms, all in one list behind the Terms button (nothing about them is drawn over the video)
+  const terms = useMemo(() => termList(variant?.video.terms), [variant?.video.terms]);
+  const at = () => Math.round(pb.time * 10) / 10;
+  const openTerms = () => {
+    track("terms_opened", { type: "video", id: videoId ?? ku.id }, { t: at(), playing: pb.playing, count: terms.length });
+    setSpeedOpen(false);
+    setTermsOpen(true);
+  };
+  const openTerm = (t: VideoTerm) => track("term_opened", { type: "term", id: t.term }, { video: videoId, t: at(), playing: pb.playing, via: "list" });
   const touchable = shown ? "box-none" : "none";
 
-  const logSeek = useCallback((from: number, to: number, via: "double_tap" | "scrubber") => {
+  const logSeek = useCallback((from: number, to: number, via: "double_tap" | "scrubber" | "term_list") => {
     const r = (t: number) => Math.round(t * 10) / 10;
     track("video_seek", { type: "video", id: videoId ?? ku.id }, { from: r(from), to: r(to), via });
   }, [videoId, ku.id]);
@@ -286,7 +281,6 @@ export function PlayerPage({
         </Animated.View>
       </Pressable>
 
-      <TermChips terms={chips} onOpen={openTerm} style={{ top: termRowTop }} />
       <SkipFlash skip={skip} />
       {finished && next ? <SwipeDownHint next={next} top={height / 2 + 48} /> : null}
 
@@ -365,6 +359,18 @@ export function PlayerPage({
               </View>
             ) : null}
           </RailItem>
+          {terms.length ? (
+            <RailItem label="Terms">
+              <Pressable accessibilityRole="button" accessibilityLabel={`Terms in this video, ${terms.length}`} onPress={openTerms} style={styles.railBtn}>
+                <Icon name="menu-book" size={20} color="#fff" />
+                <View style={styles.badge}>
+                  <T variant="codeSm" color="#fff" style={{ fontSize: 10, fontFamily: fonts.monoBold, letterSpacing: 0 }}>
+                    {terms.length}
+                  </T>
+                </View>
+              </Pressable>
+            </RailItem>
+          ) : null}
         </Animated.View>
       )}
 
@@ -396,7 +402,21 @@ export function PlayerPage({
         </View>
       )}
 
-      {termOpen ? <TermCard term={termOpen} bottom={insets.bottom + 24} playing={pb.playing} onClose={() => setTermOpen(null)} /> : null}
+      {termsOpen ? (
+        <TermList
+          terms={terms}
+          top={insets.top + 72}
+          bottom={insets.bottom + 24}
+          playing={pb.playing}
+          onOpenTerm={openTerm}
+          onJump={(t) => {
+            logSeek(pb.time, t, "term_list");
+            seek(t);
+            setTermsOpen(false);
+          }}
+          onClose={() => setTermsOpen(false)}
+        />
+      ) : null}
     </View>
   );
 }
@@ -678,6 +698,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.2)",
     ...shadow.float,
+  },
+  badge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
   },
   speedOpt: { paddingHorizontal: 8, paddingVertical: 6, borderRadius: radius.md },
   footer: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 64 },
