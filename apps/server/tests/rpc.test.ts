@@ -185,28 +185,17 @@ describe("the researcher export", () => {
     expect((await ann.get("/api/research/study.csv")).status).toBe(403);
   });
 
-  it("covers every consenting participant by code, never by email", async () => {
+  it("has no new answers to export now that no questionnaire is asked, and never an email", async () => {
     const s = makeServer();
-    const [ann, bob, dee, res] = await Promise.all([
-      s.signIn("ann@nyu.edu"),
-      s.signIn("bob@nyu.edu"),
-      s.signIn("dee@nyu.edu"),
-      s.signIn("researcher@nyu.edu", "researcher"),
-    ]);
-    for (const p of [ann, bob]) {
-      await p.rpc("postConsent", true);
-      await p.rpc("saveBatteryAnswers", "baseline", { "demo-experience": "never" });
-      await p.rpc("submitBattery", "baseline");
-    }
+    const [ann, dee, res] = await Promise.all([s.signIn("ann@nyu.edu"), s.signIn("dee@nyu.edu"), s.signIn("researcher@nyu.edu", "researcher")]);
+    await ann.rpc("postConsent", true);
     await dee.rpc("postConsent", false);
+    await expect(ann.rpc("saveBatteryAnswers", "baseline", { "demo-experience": "never" })).rejects.toThrow();
     const r = await res.get("/api/research/study.csv");
     expect(r.status).toBe(200);
     expect(r.headers.get("content-type")).toContain("text/csv");
     const csv = await r.text();
-    const codes = new Set(csv.split("\n").slice(1).filter(Boolean).map((l) => l.split(",")[1]));
-    const [pa, pb, pd] = (await Promise.all([ann, bob, dee].map((p) => p.rpc<{ participant_code: string }>("getMe")))).map((m) => m.participant_code);
-    expect(codes).toEqual(new Set([pa, pb]));
-    expect(codes.has(pd)).toBe(false);
+    expect(csv.split("\n").filter(Boolean)).toHaveLength(1);
     expect(csv).not.toContain("@");
   });
 });

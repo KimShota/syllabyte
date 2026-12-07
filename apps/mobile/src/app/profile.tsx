@@ -18,9 +18,6 @@ import { useMyCourse } from "@/state/course";
 import { pickProfilePhoto, removeProfilePhoto, type PhotoSource } from "@/state/photo";
 import { colors, fonts, radius, shadow, space } from "@/theme/tokens";
 
-/** The study's first questionnaire (plan/study-instruments-plan.md). */
-const ABOUT_YOU = "baseline";
-
 /** The student the demo shows when there is no backend to sign in to. */
 const DEMO_STUDENT = { name: "Alex Rivera" };
 
@@ -28,10 +25,7 @@ export default function Profile() {
   useCourseVersion();
   const insets = useSafeAreaInsets();
   const { speed, photoUri } = usePrefs();
-  // the study's "About you" questionnaire, for research participants: always here, whatever was put off on Home
-  const aboutYou = useQuery(() => api.getBattery(ABOUT_YOU));
   const me = useQuery(() => api.getMe());
-  const aboutYouStatus = !aboutYou ? null : aboutYou.submitted ? "Done" : Object.keys(aboutYou.answers).length ? "In progress" : "Not started";
   const { email } = useSession();
   const myCourse = useMyCourse();
   // with a backend the student is who signed in; without one, the demo student
@@ -113,15 +107,6 @@ export default function Profile() {
               chevron
               onPress={() => router.push({ pathname: "/course/[courseId]/files", params: { courseId: COURSE.id } })}
             /> : null}
-            {aboutYou && aboutYouStatus ? (
-              <Row icon="assignment" label={aboutYou.title} chevron onPress={() => router.push({ pathname: "/study/[id]", params: { id: ABOUT_YOU } })}>
-                <View style={[styles.statusChip, aboutYou.submitted && { backgroundColor: colors.secondaryContainer }]}>
-                  <T variant="codeSm" color={aboutYou.submitted ? colors.onSecondaryContainer : colors.primaryDeep} style={{ fontFamily: fonts.monoSemibold }}>
-                    {aboutYouStatus}
-                  </T>
-                </View>
-              </Row>
-            ) : null}
             <Group label="Help" />
             <Row icon="flag" label="Report a problem" chevron onPress={() => router.push("/report")} />
             {REMOTE ? <Row icon="delete-outline" label="Delete account" chevron onPress={() => router.push("/delete-account")} /> : null}
