@@ -6,7 +6,7 @@ import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
 import { T } from "@/components/T";
 import { VideoFeed, useDarkStatusBar } from "@/components/player/VideoFeed";
-import { precheckHref } from "@/components/TaskCards";
+import { precheckHref } from "@/components/precheckHref";
 import type { PrecheckView } from "@syllabyte/core/types";
 import { REMOTE } from "@/data/backend";
 import { COURSE, useCourseVersion, lectureNumber } from "@/data/course";

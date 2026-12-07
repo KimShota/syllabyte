@@ -7,7 +7,6 @@ import { Icon } from "@/components/Icon";
 import { Spin } from "@/components/Motion";
 import { ProgressBar } from "@/components/ProgressBar";
 import { T } from "@/components/T";
-import { TaskCards } from "@/components/TaskCards";
 import { UploadSheet } from "@/components/UploadSheet";
 import { api } from "@syllabyte/core/api/client";
 import { REMOTE } from "@/data/backend";
@@ -91,8 +90,6 @@ export default function Home() {
             </T>
           </View>
         </View>
-
-        <TaskCards />
 
         <View style={styles.list}>
           {REMOTE && myCourse?.status === "none" ? (

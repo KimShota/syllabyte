@@ -63,17 +63,17 @@ describe("the dialogue tone", () => {
     expect(s.courses.videoRequests(courseId).map((r) => r.tone)).toEqual(["casual", "casual"]); // nothing remade
   });
 
-  it("asks for the videos not made for the student yet in the new tone", async () => {
-    const { s, ann, annId, courseId } = await annNeedingVideos(); // asked for as casual, not made yet
+  it("keeps a lecture's tone after its check has started: a change makes no second version", async () => {
+    const { s, ann, annId, courseId } = await annNeedingVideos(); // checked as casual, videos asked for, not made yet
     await ann.rpc("updateSettings", { dialogue_tone: "academic" });
-    // the casual requests stay (a classmate may want them; the worker may have started); academic ones join them
-    expect(s.courses.videoRequests(courseId).map((r) => r.tone).sort()).toEqual(["academic", "academic", "casual", "casual"]);
-    await work(s, { kinds: ["video"] });
+    expect(s.courses.videoRequests(courseId).map((r) => r.tone)).toEqual(["casual", "casual"]);
+    const done = await work(s, { kinds: ["video"] });
+    expect(done.map((j) => j.payload.tone)).toEqual(["casual", "casual"]);
     const videos = s.courses.fixturesFor(annId)!.videos;
     expect(videos).toHaveLength(2);
-    for (const v of videos) expect(v.video_url).toMatch(/-academic\//);
+    for (const v of videos) expect(v.video_url).not.toMatch(/academic/);
     await ann.rpc("getPlaylist");
-    expect(Object.values(stateOf(s, annId, courseId).made_tone)).toEqual(["academic", "academic"]);
+    expect(stateOf(s, annId, courseId).made_tone ?? {}).toEqual({});
   });
 
   it("logs the change for the researchers, and refuses an unknown tone", async () => {

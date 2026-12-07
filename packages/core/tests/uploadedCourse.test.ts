@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { assembleCourse, type CourseInput, type DeckResult } from "../src/logic/assemble";
 import { dependentCounts, prelecturePlan } from "../src/logic/assessment";
-import { kuEmphasis, lastEmphasis, studentTone, videoRequests } from "../src/logic/videoRequests";
+import { kuEmphasis, kuTone, lastEmphasis, studentTone, videoRequests } from "../src/logic/videoRequests";
 import type { Fixtures, Item, QuestionNeed } from "../src/types";
 import { item } from "./helpers";
 
@@ -407,9 +407,35 @@ describe("an uploaded course through the API", () => {
       expect(store.getState().settings.dialogue_tone).toBe("academic");
       await answerAll("lecture-1", "right", one);
       expect(want(course(one, 1)).map((r) => r.tone)).toEqual(["academic", "academic"]);
-      // without a tone, requests are casual (callers from before the tone existed)
+      // the lecture's tone is its own from its first answer, whatever setting a caller passes
       const st = store.getState();
-      expect(videoRequests(course(one, 1).course, st.sittings, st.levels, st.made).map((r) => r.tone)).toEqual(["casual", "casual"]);
+      expect(st.sittings["lecture-1"].tone).toBe("academic");
+      expect(videoRequests(course(one, 1).course, st.sittings, st.levels, st.made).map((r) => r.tone)).toEqual(["academic", "academic"]);
+    });
+
+    it("keeps a lecture's tone once its check has an answer, so a change waits for the next lecture", async () => {
+      fxMod.setFixtures(course(one, 1));
+      // a change before the first answer still counts for this lecture
+      await api.updateSettings({ dialogue_tone: "academic" });
+      await api.updateSettings({ dialogue_tone: "casual" });
+      writeBanks(one, [], "lecture-1");
+      const first = (await api.getSitting("lecture-1")).current!.item;
+      await api.answerSitting("lecture-1", first.id, first.correct_index, 1000);
+      expect(store.getState().sittings["lecture-1"].tone).toBe("casual");
+      // changed mid-check: lecture 1's videos stay casual, none is asked for twice
+      await api.updateSettings({ dialogue_tone: "academic" });
+      const saved = await answerAll("lecture-1", "right", one);
+      expect(want(course(one, 1)).map((r) => r.tone)).toEqual(["casual", "casual"]);
+
+      const two = { decks: [...one.decks, { lecture_n: 2, result: deck("b", 2) }], questions: saved };
+      const withTwo = course(two, 2);
+      fxMod.setFixtures(withTwo);
+      await api.getMe();
+      await answerAll("lecture-2", "right", { ...two, config: { upcoming_lecture_override: 2 } }, [...saved]);
+      expect(want(withTwo).map((r) => [r.ku_id, r.tone])).toEqual([
+        ["ku-a-0", "casual"], ["ku-a-1", "casual"], ["ku-b-0", "academic"], ["ku-b-1", "academic"],
+      ]);
+      expect(kuTone(withTwo.course, store.getState().sittings, "no-such-ku", "academic")).toBe("academic");
     });
 
     it("logs each change and refuses an unknown tone", async () => {

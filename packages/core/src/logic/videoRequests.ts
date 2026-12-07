@@ -16,26 +16,43 @@ export interface VideoRequest {
   level: Level;
   /** how the video explains things: the emphasis of the sitting that set the KU's level (kuEmphasis) */
   emphasis: Emphasis;
-  /** how its characters talk: the student's setting when it is asked for (plan/dialogue-tone-plan.md) */
+  /** how its characters talk: the tone of the sitting that set the KU's level (kuTone) */
   tone: Tone;
 }
 
-/** The tone of the videos a student asks for from now on: their setting, casual when they have none. */
+/** The tone a student's setting asks for now, casual when they have none: the tone of the next lecture they start. */
 export const studentTone = (settings: Partial<AppSettings> | undefined): Tone => (settings?.dialogue_tone === "academic" ? "academic" : "casual");
 
 /**
+ * The sitting that set a KU's level, so its video's emphasis and tone: its own lecture's check once it has an answer
+ * (or settled the KU, or finished), else the baseline that covered its lecture, else its own lecture's check not yet
+ * started. A review question in a later check never counts.
+ */
+function levelSitting(course: Course, sittings: Record<string, SittingState>, kuId: string): SittingState | undefined {
+  const ku = course.kus.find((k) => k.id === kuId);
+  if (!ku) return undefined;
+  const own = sittings[`lecture-${ku.lecture_n}`];
+  if (own && (own.finished_at || own.settled_ku_ids?.includes(kuId) || own.answered_ids.length)) return own;
+  const w0 = sittings.week0;
+  if (w0 && (w0.lectures ?? week0Lectures(course)).includes(ku.lecture_n)) return w0;
+  return own;
+}
+
+/**
  * The emphasis a KU's video is made with (plan/explanation-emphasis-plan.md D4): the one chosen for the sitting that
- * set its level, its own lecture's check, else the baseline that covered its lecture. A review question in a later
- * check never changes it. Balanced when that sitting has none (it predates the choice) or there is no such sitting.
+ * set its level. Balanced when that sitting has none (it predates the choice) or there is no such sitting.
  */
 export function kuEmphasis(course: Course, sittings: Record<string, SittingState>, kuId: string): Emphasis {
-  const ku = course.kus.find((k) => k.id === kuId);
-  if (!ku) return "balanced";
-  const own = sittings[`lecture-${ku.lecture_n}`];
-  if (own && (own.finished_at || own.settled_ku_ids?.includes(kuId) || own.answered_ids.length)) return own.emphasis ?? "balanced";
-  const w0 = sittings.week0;
-  if (w0 && (w0.lectures ?? week0Lectures(course)).includes(ku.lecture_n)) return w0.emphasis ?? "balanced";
-  return own?.emphasis ?? "balanced";
+  return levelSitting(course, sittings, kuId)?.emphasis ?? "balanced";
+}
+
+/**
+ * The tone a KU's video is made in (plan/dialogue-tone-plan.md): the one fixed on the sitting that set its level, at
+ * its first answer. A change of setting after that waits for the next lecture: the lecture's videos keep their tone,
+ * and none is made twice. `setting` (studentTone) for a sitting not started yet, or one from before tones were fixed.
+ */
+export function kuTone(course: Course, sittings: Record<string, SittingState>, kuId: string, setting: Tone): Tone {
+  return levelSitting(course, sittings, kuId)?.tone ?? setting;
 }
 
 /**
@@ -61,6 +78,7 @@ export function videoRequests(
   sittings: Record<string, SittingState>,
   levels: Record<string, KuLevel>,
   made: Record<string, Level>,
+  /** the student's setting now (studentTone), for a lecture whose tone isn't fixed yet */
   tone: Tone = "casual",
 ): VideoRequest[] {
   const set = lecturesWithSetLevels(course, sittings);
@@ -71,5 +89,5 @@ export function videoRequests(
   return [...course.kus]
     .filter((k) => (set.has(k.lecture_n) || settled.has(k.id)) && levels[k.id] && made[k.id] === undefined)
     .sort((a, b) => (rank.get(a.lecture_n) ?? 0) - (rank.get(b.lecture_n) ?? 0))
-    .map((k) => ({ ku_id: k.id, lecture_n: k.lecture_n, level: levels[k.id].level, emphasis: kuEmphasis(course, sittings, k.id), tone }));
+    .map((k) => ({ ku_id: k.id, lecture_n: k.lecture_n, level: levels[k.id].level, emphasis: kuEmphasis(course, sittings, k.id), tone: kuTone(course, sittings, k.id, tone) }));
 }

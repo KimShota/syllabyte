@@ -74,11 +74,11 @@ describe("the facilitator's study clock", () => {
     expect(await (await res.post("/api/research/clock", { participant_code: annCode, reset: true })).json()).toEqual({ participant_code: annCode, offset_days: 0 });
   });
 
-  it("never makes a module questionnaire due, however far the clock moves", async () => {
+  it("never makes a questionnaire due, however far the clock moves", async () => {
     const { ann, res, annCode } = await setup();
     const r = await res.post("/api/research/clock", { participant_code: annCode, days: 120 });
     expect(r.status).toBe(200);
-    expect((await ann.rpc<Task[]>("getStudyTasks")).map((t) => t.battery_id)).toEqual(["baseline"]);
+    expect(await ann.rpc<Task[]>("getStudyTasks")).toEqual([]);
   });
 
   it("refuses to move the clock back", async () => {

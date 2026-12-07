@@ -38,8 +38,8 @@ export function ConsentView({ markdown }: { markdown: string }) {
   async function choose(research: boolean) {
     setBusy(true);
     await api.postConsent(research);
-    // Research participants answer "About you" (plan I6) before the baseline check; it can be skipped.
-    router.push(research ? "/study?b=baseline&next=/onboarding" : "/onboarding");
+    // no questionnaire comes first any more: "About you" was dropped (2026-12-07)
+    router.push("/onboarding");
   }
 
   return (

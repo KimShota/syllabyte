@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { View } from "react-native";
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { VideoFeed, useDarkStatusBar } from "@/components/player/VideoFeed";
-import { precheckHref } from "@/components/TaskCards";
+import { precheckHref } from "@/components/precheckHref";
 import { KUS, useCourseVersion } from "@/data/course";
 import { findLecture, lectureFeed } from "@/data/selectors";
 import { usePrecheck } from "@/state/progress";

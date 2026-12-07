@@ -24,7 +24,11 @@ describe("exploring while uploaded materials finish processing", () => {
     expect(canExploreBeforeBaseline(pathname)).toBe(true);
   });
 
-  it.each(["/player/ku-a", "/course/c1/feed", "/course/c1/lecture/1"])("still requires the baseline before learning: %s", (pathname) => {
+  it("lets a student delete their account without taking the check first", () => {
+    expect(canExploreBeforeBaseline("/delete-account")).toBe(true);
+  });
+
+  it.each(["/player/ku-a","/course/c1/feed", "/course/c1/lecture/1"])("still requires the baseline before learning: %s", (pathname) => {
     expect(canExploreBeforeBaseline(pathname)).toBe(false);
   });
 });

@@ -1,6 +1,5 @@
 import { learningApi, validateLearningContext } from "./learning";
 import { misconceptionApi, misconceptionClips, requestMisconceptionClip, wantsMisconceptionClip } from "./misconception";
-import { INSTRUMENTS_VERSION } from "../content/instruments";
 import { REPORT_CATEGORIES, REPORT_NOTE_MAX, REPORT_TARGETS, reportNeedsNote } from "../content/reports";
 import { track } from "../events";
 import { fixtures, itemById, lectureByN, slideText, slideUrl, topicById, videoById } from "../fixtures";
@@ -8,9 +7,7 @@ import { nextAssessmentStep, prelecturePlan, questionNeeds, week0Lectures, week0
 import { calibrationBlock1, calibrationBlock2 } from "../logic/calibration";
 import { droppedEarly } from "../logic/engagement";
 import { kuLevels, levelUpdates } from "../logic/kuProfile";
-import {
-  batteryInstruments, newBattery, studyCsv, visibleItems, withCourse,
-} from "../logic/instruments";
+import { studyCsv } from "../logic/instruments";
 import { overallLevel } from "../logic/levels";
 import { sittingReview } from "../logic/sittingReview";
 import { createTask, currentNextSession } from "../logic/nextSession";
@@ -24,7 +21,7 @@ import {
 } from "../logic/playlist";
 import { changesCount, tailoringRows } from "../logic/receipt";
 import { weekOf } from "../logic/time";
-import { kuEmphasis, lastEmphasis, studentTone } from "../logic/videoRequests";
+import { kuEmphasis, kuTone, lastEmphasis, studentTone } from "../logic/videoRequests";
 import { getState, isOnboarded, mutate, now } from "../store";
 import { EMPHASES, TONES } from "../types";
 import type {
@@ -32,7 +29,7 @@ import type {
   ReportRecord, ResponseRecord, ReviewStatus, SittingState, Video, VideoCardView, VariantView,
 } from "../types";
 import { uid } from "../util";
-import type { Api, BatteryView, ProblemReportInput, StudyTaskView } from "./types";
+import type { Api, ProblemReportInput } from "./types";
 
 // ----------------------------------------------------------------- helpers
 
@@ -50,26 +47,12 @@ const baselineDone = () => isOnboarded(S()) || cfg().cat_week0_lectures === 0;
 const research = () => S().consent === "research";
 
 /**
- * The one questionnaire asked: the baseline ("About you"), due from consent. The module questionnaires were dropped
- * (2026-12-07): none is opened, and one opened before then is neither offered nor answerable (its answers are kept).
+ * No study questionnaire is asked (2026-12-07): the module questionnaires were dropped, then the baseline ("About you")
+ * too. One opened before then is neither offered nor answerable; its answers are kept, exported and deleted on request.
  */
-const ASKED = "baseline";
-
-function openDueBatteries(): void {
-  if (!research() || S().study[ASKED]) return;
-  mutate((st) => {
-    st.study[ASKED] = newBattery(ASKED, INSTRUMENTS_VERSION, now());
-  });
-}
-
-const batteryTitle = (_id: string) => "About you";
-
-function studyRecord(id: string) {
+function notAsked(id: string): never {
   if (!research()) throw new Error("study questionnaires are for research participants only");
-  openDueBatteries();
-  const r = id === ASKED ? S().study[id] : undefined;
-  if (!r) throw new Error(`questionnaire ${id} is not due`);
-  return r;
+  throw new Error(`questionnaire ${id} is not due`);
 }
 
 function addResponse(
@@ -187,9 +170,14 @@ function pinMade(s: ReturnType<typeof S>, kuId: string): void {
   const emphasis = kuEmphasis(fixtures().course, s.sittings, kuId);
   const { [kuId]: _e, ...otherEmphases } = s.made_emphasis ?? {};
   s.made_emphasis = emphasis !== "balanced" ? { ...otherEmphases, [kuId]: emphasis } : otherEmphases;
-  const tone = studentTone(s.settings);
+  const tone = kuTone(fixtures().course, s.sittings, kuId, studentTone(s.settings));
   const { [kuId]: _t, ...otherTones } = s.made_tone ?? {};
   s.made_tone = tone !== "casual" ? { ...otherTones, [kuId]: tone } : otherTones;
+}
+
+/** A sitting's tone is the setting at its first answer (or its end), kept through later changes (plan/dialogue-tone-plan.md). */
+function fixTone(s: ReturnType<typeof S>, id: string): void {
+  s.sittings[id].tone ??= studentTone(s.settings);
 }
 
 function rebuildPlaylist(keepManual = false): void {
@@ -458,7 +446,6 @@ export const mockApi: Api = {
     mutate((s) => {
       s.consent = research ? "research" : "no_research";
     });
-    openDueBatteries();
     track("consent_given", { type: "consent" }, { research });
   },
 
@@ -518,6 +505,7 @@ export const mockApi: Api = {
     addResponse(item, choice, { latencyMs });
     mutate((s) => {
       s.sittings[id].answered_ids.push(itemId);
+      fixTone(s, id);
     });
     if (cfg().questions_on_demand && S().sittings[id].kind === "lecture" && next.role === "new" && item.ku_id) {
       const kuId = item.ku_id;
@@ -539,6 +527,7 @@ export const mockApi: Api = {
     mutate((s) => {
       s.sittings[id].finished_at = now();
       s.sittings[id].week = week();
+      fixTone(s, id);
     });
     if (st.kind === "week0") {
       publishLevels("baseline");
@@ -598,6 +587,7 @@ export const mockApi: Api = {
       s.picked_own = true;
       s.sittings.week0.finished_at = now();
       s.sittings.week0.week = week();
+      fixTone(s, "week0");
     });
     rebuildPlaylist();
     track("level_corrected", { type: "all_kus" }, { to: level, source_screen: "onboarding_pick_own", at_question: fromQuestion });
@@ -1054,58 +1044,25 @@ export const mockApi: Api = {
     return { videos, questions };
   },
 
-  // ---- study questionnaires
+  // ---- study questionnaires: none is asked (see notAsked)
   async getStudyTasks() {
-    if (!research()) return [];
-    openDueBatteries();
-    const s = S();
-    return Object.values(s.study)
-      .filter((r) => r.id === ASKED && r.submitted_at === null && r.snoozed_visit !== s.visit.id)
-      .map((r): StudyTaskView => {
-        const items = batteryInstruments(r.id, s.condition).reduce((n, i) => n + visibleItems(i, r.answers).length, 0);
-        return { battery_id: r.id, title: batteryTitle(r.id), minutes: Math.max(1, Math.round((items * 9) / 60)), started: r.started_at !== null };
-      });
+    return [];
   },
 
   async getBattery(id) {
-    const r = studyRecord(id);
-    const view: BatteryView = {
-      id, kind: r.kind, title: batteryTitle(id), instruments: withCourse(batteryInstruments(id, S().condition), fixtures().course.name),
-      answers: clone(r.answers), submitted: r.submitted_at !== null,
-    };
-    return view;
+    return notAsked(id);
   },
 
-  async saveBatteryAnswers(id, answers) {
-    const first = studyRecord(id).started_at === null;
-    mutate((s) => {
-      const r = s.study[id];
-      r.answers = { ...r.answers, ...answers };
-      r.started_at ??= now();
-    });
-    if (first) track("study_started", { type: "battery", id });
+  async saveBatteryAnswers(id) {
+    notAsked(id);
   },
 
   async submitBattery(id) {
-    const r = studyRecord(id);
-    if (r.submitted_at !== null) return;
-    const asked = batteryInstruments(id, S().condition).flatMap((i) => visibleItems(i, r.answers));
-    const skipped = asked.filter((it) => r.answers[it.id] === undefined || r.answers[it.id] === null).length;
-    mutate((s) => {
-      const rec = s.study[id];
-      for (const it of asked) if (rec.answers[it.id] === undefined) rec.answers[it.id] = null;
-      rec.started_at ??= now();
-      rec.submitted_at = now();
-    });
-    track("study_submitted", { type: "battery", id }, { asked: asked.length, skipped });
+    notAsked(id);
   },
 
   async snoozeBattery(id) {
-    studyRecord(id);
-    mutate((s) => {
-      s.study[id].snoozed_visit = s.visit.id;
-    });
-    track("study_snoozed", { type: "battery", id });
+    notAsked(id);
   },
 
   async exportStudyCsv() {

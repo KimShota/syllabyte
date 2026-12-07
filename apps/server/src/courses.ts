@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { CourseListItem } from "@syllabyte/core/api/types";
 import { misconceptionClips } from "@syllabyte/core/api/misconception";
 import { assembleCourse, type DeckResult } from "@syllabyte/core/logic/assemble";
-import { kuEmphasis, studentTone, videoRequests, type VideoRequest } from "@syllabyte/core/logic/videoRequests";
+import { kuEmphasis, kuTone, studentTone, videoRequests, type VideoRequest } from "@syllabyte/core/logic/videoRequests";
 import type { AppSettings, CourseConfig, DemoState, Emphasis, Fixtures, Item, ItemTier, Level, MisconceptionClip, MisconceptionRequest, QuestionNeed, SittingState, Tone, Video } from "@syllabyte/core/types";
 import type { Db } from "./db";
 import { CLIP_ITEM, videoVariant } from "./uploads";
@@ -360,8 +360,9 @@ export class Courses {
       if (want !== r.level) continue;
       const emphasis = made[r.ku_id] !== undefined ? (madeEmphasis[r.ku_id] ?? "balanced") : kuEmphasis(fx.course, sittings, r.ku_id);
       if (emphasis !== r.emphasis) continue;
-      // a video made for them keeps the tone it was made in; one not made yet follows their setting now
-      if ((made[r.ku_id] !== undefined ? (madeTone[r.ku_id] ?? "casual") : tone) !== r.tone) continue;
+      // a video made for them keeps the tone it was made in; one not made yet has its lecture's tone, fixed at the
+      // lecture check's first answer (their setting now for a lecture not started)
+      if ((made[r.ku_id] !== undefined ? (madeTone[r.ku_id] ?? "casual") : kuTone(fx.course, sittings, r.ku_id, tone)) !== r.tone) continue;
       // L2 for balanced casual (as before either existed, so old links stay valid), L2-formal, L2-academic, ...
       const variant = videoVariant(r.level, r.emphasis, r.tone);
       const base = `/api/media/${id}/${r.ku_id}/${variant.slice(1)}`;
@@ -391,7 +392,7 @@ export class Courses {
     made: Record<string, Level>;
     madeEmphasis: Record<string, Emphasis>;
     madeTone: Record<string, Tone>;
-    /** the tone their setting asks for now */
+    /** the tone their setting asks for now: a lecture's tone once its check has an answer is its own (kuTone) */
     tone: Tone;
     sittings: Record<string, SittingState>;
     requests: MisconceptionRequest[];

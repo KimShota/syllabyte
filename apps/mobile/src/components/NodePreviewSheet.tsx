@@ -4,7 +4,7 @@ import { Button } from "./Button";
 import { IconButton } from "./Header";
 import { Sheet, SheetHandle } from "./Sheet";
 import { T } from "./T";
-import { precheckHref } from "./TaskCards";
+import { precheckHref } from "./precheckHref";
 import { kuMinutes } from "@/data/selectors";
 import type { Ku, KuStatus } from "@/data/types";
 import type { PrecheckView } from "@syllabyte/core/types";
