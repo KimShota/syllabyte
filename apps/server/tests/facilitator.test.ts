@@ -74,27 +74,16 @@ describe("the facilitator's study clock", () => {
     expect(await (await res.post("/api/research/clock", { participant_code: annCode, reset: true })).json()).toEqual({ participant_code: annCode, offset_days: 0 });
   });
 
-  it("makes module 1's questionnaire due when asked to jump to the end of module 1", async () => {
+  it("never makes a module questionnaire due, however far the clock moves", async () => {
     const { ann, res, annCode } = await setup();
-    const before = (await ann.rpc<Task[]>("getStudyTasks")).map((t) => t.battery_id);
-    expect(before).toEqual(["baseline"]);
-
-    const r = await res.post("/api/research/clock", { participant_code: annCode, module: 1 });
+    const r = await res.post("/api/research/clock", { participant_code: annCode, days: 120 });
     expect(r.status).toBe(200);
-    const after = (await ann.rpc<Task[]>("getStudyTasks")).map((t) => t.battery_id);
-    expect(after.length).toBeGreaterThan(1);
-    expect(after).toContain("baseline");
-
-    // asking again does not move it further
-    const again = (await (await res.post("/api/research/clock", { participant_code: annCode, module: 1 })).json()) as { offset_days: number };
-    expect(again.offset_days).toBe(((await r.json()) as { offset_days: number }).offset_days);
+    expect((await ann.rpc<Task[]>("getStudyTasks")).map((t) => t.battery_id)).toEqual(["baseline"]);
   });
 
-  it("refuses a module jump for someone who has not opened the app yet", async () => {
+  it("refuses to move the clock back", async () => {
     const db = openDb(":memory:");
     db.prepare("INSERT INTO users (id, email, participant_code, created_at) VALUES ('u1', 'x@nyu.edu', 'S-XXXXX', 0)").run();
     expect(() => advanceClock(db, "S-XXXXX", -5)).toThrow();
-    const { advanceToModuleEnd } = await import("../src/clock");
-    expect(() => advanceToModuleEnd(db, "S-XXXXX", 1)).toThrow(/not opened/);
   });
 });

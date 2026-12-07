@@ -1,18 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { DEMOGRAPHICS, EFFICACY, INSTRUMENTS, PREFER_NOT, SUS, TLX, TRUST } from "../src/content/instruments";
 import {
-  batteryInstruments, CSV_COLUMNS, dueModules, moduleEnded, moduleEndTime, newBattery, scoreBattery, scoreInstrument, studyCsv, studyModules,
+  batteryInstruments, CSV_COLUMNS, newBattery, scoreBattery, scoreInstrument, studyCsv,
   visibleItems, withCourse,
 } from "../src/logic/instruments";
-import type { BatteryRecord, Course } from "../src/types";
+import type { BatteryRecord } from "../src/types";
 import { DAY } from "../src/util";
-import { course } from "./kuHelpers";
 
-const withLectures = (n: number, modules: Course["config"]["study_modules"] = null): Course => ({
-  ...course,
-  config: { ...course.config, study_modules: modules },
-  lectures: Array.from({ length: n }, (_, i) => ({ n: i + 1, title: `L${i + 1}`, week: i + 1, slide_start: 1, slide_end: 2 })),
-});
 const fill = (ids: string[], v: number): BatteryRecord["answers"] => Object.fromEntries(ids.map((id) => [id, v]));
 const ids = (i: { items: { id: string }[] }) => i.items.map((x) => x.id);
 
@@ -53,43 +47,6 @@ describe("the instruments (plan I3-I7)", () => {
   it("say “app” in the SUS and drop ReelEd's comparisons to lectures from the efficacy items", () => {
     for (const it of SUS.items) expect(it.text).not.toMatch(/system/);
     for (const it of EFFICACY.items) expect(it.text).not.toMatch(/lecture|traditional/i);
-  });
-});
-
-describe("modules (plan I2)", () => {
-  it("default to the lectures split in two, the first half rounded up", () => {
-    expect(studyModules(withLectures(3)).map((m) => m.lectures)).toEqual([[1, 2], [3]]);
-    expect(studyModules(withLectures(4)).map((m) => m.lectures)).toEqual([[1, 2], [3, 4]]);
-    expect(studyModules(withLectures(1)).map((m) => m.lectures)).toEqual([[1]]);
-  });
-
-  it("use the configured modules when there are any", () => {
-    const configured = [{ id: "module-1", title: "Part A", lectures: [1] }, { id: "module-2", title: "Part B", lectures: [2, 3, 4] }];
-    expect(studyModules(withLectures(4, configured))).toEqual(configured);
-  });
-
-  it("end once the schedule has moved past their last lecture's week", () => {
-    const c = withLectures(4);
-    const [m1] = studyModules(c); // lectures 1-2, weeks 1-2
-    expect(moduleEnded(c, m1, 2, null)).toBe(false);
-    expect(moduleEnded(c, m1, 3, null)).toBe(true);
-    expect(dueModules(c, 3, null).map((m) => m.id)).toEqual(["module-1"]);
-    expect(dueModules(c, 5, null).map((m) => m.id)).toEqual(["module-1", "module-2"]);
-  });
-
-  it("can be ended sooner by the demo's upcoming-lecture override, and the weeks still end them", () => {
-    const c = withLectures(4);
-    const [m1] = studyModules(c);
-    expect(moduleEnded(c, m1, 1, 3)).toBe(true);
-    expect(moduleEnded(c, m1, 1, 2)).toBe(false);
-    expect(moduleEnded(c, m1, 3, 2)).toBe(true);
-  });
-
-  it("date a module's end to the start of the week after its last lecture, or now if the demo ended it sooner", () => {
-    const c = withLectures(4);
-    const [m1] = studyModules(c); // last lecture in week 2
-    expect(moduleEndTime(c, m1, 0, 30 * DAY)).toBe(14 * DAY);
-    expect(moduleEndTime(c, m1, 0, 3 * DAY)).toBe(3 * DAY);
   });
 });
 

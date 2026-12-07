@@ -7,7 +7,7 @@ import { EmphasisError, emphasisCsv, overrideEmphasis } from "./emphasis";
 import type { DemoState, Emphasis, ItemTier } from "@syllabyte/core/types";
 import { deleteAccount } from "./accounts";
 import { Auth, type User } from "./auth";
-import { advanceClock, advanceToModuleEnd, getClock, resetClock } from "./clock";
+import { advanceClock, getClock, resetClock } from "./clock";
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { extname } from "node:path";
 import type { Courses } from "./courses";
@@ -300,21 +300,19 @@ export function createApp({ db, auth, runner, courses, uploads, workerToken, cor
 
   /**
    * The facilitator's study-clock control (src/clock.ts), researchers only. Body: { participant_code } plus one of
-   * { days }, { module } (just past that module's last lecture week) or { reset: true }; no action just reads it.
+   * { days } or { reset: true }; no action just reads it.
    */
   app.post("/api/research/clock", async (c) => {
     if (c.get("user").role !== "researcher") return c.json({ error: "researchers only" }, 403);
-    const body = (await c.req.json().catch(() => null)) as { participant_code?: string; days?: number; module?: number; reset?: boolean } | null;
+    const body = (await c.req.json().catch(() => null)) as { participant_code?: string; days?: number; reset?: boolean } | null;
     const code = body?.participant_code;
     if (!code || typeof code !== "string") return c.json({ error: "participant_code is required" }, 400);
     try {
       const out = body?.reset
         ? resetClock(db, code)
-        : typeof body?.module === "number"
-          ? advanceToModuleEnd(db, code, body.module, (id) => courses.fixturesFor(id))
-          : typeof body?.days === "number"
-            ? advanceClock(db, code, body.days)
-            : getClock(db, code);
+        : typeof body?.days === "number"
+          ? advanceClock(db, code, body.days)
+          : getClock(db, code);
       return out ? c.json(out) : c.json({ error: "no such participant" }, 404);
     } catch (e) {
       return c.json({ error: (e as Error).message }, 400);

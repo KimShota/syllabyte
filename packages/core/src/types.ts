@@ -129,8 +129,6 @@ export interface CourseConfig {
    * names the (KU, tier) it is waiting for when no saved question fits. Absent/false: the demo's complete bank.
    */
   questions_on_demand?: boolean;
-  /** the study's modules (plan/study-instruments-plan.md I2); null or absent = the lectures split in two */
-  study_modules?: StudyModule[] | null;
   /**
    * Whether a student picks how a lecture's videos explain things (More intuition / Balanced / More formal) before its
    * check (plan/explanation-emphasis-plan.md). Absent or true: they do. False: no picker is offered, so a check with
@@ -146,14 +144,10 @@ export interface CourseConfig {
   dialogue_tone?: boolean;
 }
 
-/** A group of lectures; its questionnaire battery opens once the schedule has moved past its last lecture. */
-export interface StudyModule {
-  id: string;
-  title: string;
-  lectures: number[];
-}
-
-/** One questionnaire battery's answers (plan/study-instruments-plan.md): the baseline or a module's end. */
+/**
+ * One questionnaire battery's answers (plan/study-instruments-plan.md). Only the baseline is asked now; "module"
+ * batteries were dropped 2026-12-07 and appear only in answers given before then.
+ */
 export interface BatteryRecord {
   id: string;
   kind: "baseline" | "module";

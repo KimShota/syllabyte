@@ -9,7 +9,7 @@ import { calibrationBlock1, calibrationBlock2 } from "../logic/calibration";
 import { droppedEarly } from "../logic/engagement";
 import { kuLevels, levelUpdates } from "../logic/kuProfile";
 import {
-  batteryInstruments, dueModules, moduleEndTime, newBattery, studyCsv, studyModules, visibleItems, withCourse,
+  batteryInstruments, newBattery, studyCsv, visibleItems, withCourse,
 } from "../logic/instruments";
 import { overallLevel } from "../logic/levels";
 import { sittingReview } from "../logic/sittingReview";
@@ -49,31 +49,25 @@ const upcoming = () => S().upcoming_lecture ?? upcomingLecture(fixtures().course
 const baselineDone = () => isOnboarded(S()) || cfg().cat_week0_lectures === 0;
 const research = () => S().consent === "research";
 
-/** Creates the record of every battery that is due (plan I2): the baseline from consent, each module from its end. */
+/**
+ * The one questionnaire asked: the baseline ("About you"), due from consent. The module questionnaires were dropped
+ * (2026-12-07): none is opened, and one opened before then is neither offered nor answerable (its answers are kept).
+ */
+const ASKED = "baseline";
+
 function openDueBatteries(): void {
-  if (!research()) return;
-  const s = S();
-  const missing: { id: string; at: number }[] = [];
-  if (!s.study.baseline) missing.push({ id: "baseline", at: now() });
-  for (const m of dueModules(fixtures().course, week(), s.upcoming_lecture)) {
-    if (!s.study[m.id]) missing.push({ id: m.id, at: moduleEndTime(fixtures().course, m, s.semester_start, now()) });
-  }
-  if (!missing.length) return;
+  if (!research() || S().study[ASKED]) return;
   mutate((st) => {
-    for (const { id, at } of missing) st.study[id] = newBattery(id, INSTRUMENTS_VERSION, at);
+    st.study[ASKED] = newBattery(ASKED, INSTRUMENTS_VERSION, now());
   });
 }
 
-function batteryTitle(id: string): string {
-  if (id === "baseline") return "About you";
-  const m = studyModules(fixtures().course).find((x) => x.id === id);
-  return `${m?.title ?? id} questionnaire`;
-}
+const batteryTitle = (_id: string) => "About you";
 
 function studyRecord(id: string) {
   if (!research()) throw new Error("study questionnaires are for research participants only");
   openDueBatteries();
-  const r = S().study[id];
+  const r = id === ASKED ? S().study[id] : undefined;
   if (!r) throw new Error(`questionnaire ${id} is not due`);
   return r;
 }
@@ -1065,10 +1059,8 @@ export const mockApi: Api = {
     if (!research()) return [];
     openDueBatteries();
     const s = S();
-    const order = (id: string) => (id === "baseline" ? -1 : studyModules(fixtures().course).findIndex((m) => m.id === id));
     return Object.values(s.study)
-      .filter((r) => r.submitted_at === null && r.snoozed_visit !== s.visit.id)
-      .sort((a, b) => order(a.id) - order(b.id))
+      .filter((r) => r.id === ASKED && r.submitted_at === null && r.snoozed_visit !== s.visit.id)
       .map((r): StudyTaskView => {
         const items = batteryInstruments(r.id, s.condition).reduce((n, i) => n + visibleItems(i, r.answers).length, 0);
         return { battery_id: r.id, title: batteryTitle(r.id), minutes: Math.max(1, Math.round((items * 9) / 60)), started: r.started_at !== null };

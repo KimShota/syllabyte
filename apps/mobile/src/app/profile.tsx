@@ -8,7 +8,7 @@ import { BackButton, Header } from "@/components/Header";
 import { Icon, type IconName } from "@/components/Icon";
 import { T } from "@/components/T";
 import { api } from "@syllabyte/core/api/client";
-import { endFirstModule, simulateNextDay, simulateNextWeek } from "@syllabyte/core/api/demo";
+import { simulateNextDay, simulateNextWeek } from "@syllabyte/core/api/demo";
 import Constants from "expo-constants";
 import { BACKEND_LABEL, REMOTE } from "@/data/backend";
 import { COURSE, useCourseVersion } from "@/data/course";
@@ -178,7 +178,6 @@ function openDemoMenu() {
   Alert.alert("Demo controls", "For facilitators. These move the app's clock.", [
     { text: "Simulate next day", onPress: simulateNextDay },
     { text: "Simulate next week (the next lecture's check)", onPress: simulateNextWeek },
-    { text: "End module 1 (its questionnaire)", onPress: endFirstModule },
     { text: "Cancel", style: "cancel" },
   ]);
 }

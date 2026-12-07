@@ -9,13 +9,11 @@ describe.skipIf(!haveFixtures)("study questionnaires through the mock API", () =
   let api: typeof import("../src/api/client").api;
   let store: typeof import("../src/store");
   let demo: typeof import("../src/api/demo");
-  let DAY: number;
 
   beforeEach(async () => {
     api = (await import("../src/api/client")).api;
     store = await import("../src/store");
     demo = await import("../src/api/demo");
-    DAY = (await import("../src/util")).DAY;
     store.resetState();
     store.mutate((s) => {
       s.condition = "A";
@@ -23,41 +21,40 @@ describe.skipIf(!haveFixtures)("study questionnaires through the mock API", () =
   });
 
   const tasks = async () => (await api.getStudyTasks()).map((t) => t.battery_id);
-  /** The dev course has lectures in weeks 1-3: module 1 (lectures 1-2) ends at the start of week 3. */
-  const toWeek3 = () => {
-    demo.simulateNextWeek();
-    demo.simulateNextWeek();
-  };
 
   it("asks nothing of someone who declined, or before consent", async () => {
     expect(await tasks()).toEqual([]);
     await api.postConsent(false);
-    toWeek3();
+    demo.simulateNextWeek();
     expect(await tasks()).toEqual([]);
     await expect(api.getBattery("baseline")).rejects.toThrow(/research participants/);
   });
 
-  it("opens the baseline at consent and each module's battery once the schedule passes its last lecture", async () => {
+  it("opens only the baseline: no module questionnaire, however far the course goes", async () => {
     await api.postConsent(true);
     expect(await tasks()).toEqual(["baseline"]);
-    demo.simulateNextWeek();
+    for (let i = 0; i < 6; i++) demo.simulateNextWeek();
     expect(await tasks()).toEqual(["baseline"]);
-    demo.simulateNextWeek();
-    expect(await tasks()).toEqual(["baseline", "module-1"]);
-    const start = store.getState().semester_start;
-    expect(store.getState().study["module-1"].opened_at).toBe(start + 14 * DAY);
+    expect(Object.keys(store.getState().study)).toEqual(["baseline"]);
+    await expect(api.getBattery("module-1")).rejects.toThrow(/not due/);
   });
 
-  it("keeps the researcher's condition through consent, and only asks Condition A about trust", async () => {
+  it("neither offers nor opens a module questionnaire opened before they were dropped, and keeps its answers", async () => {
+    await api.postConsent(true);
+    store.mutate((s) => {
+      s.study["module-1"] = { ...store.getState().study.baseline, id: "module-1", kind: "module", answers: { tlx_mental: 40 } };
+    });
+    expect(await tasks()).toEqual(["baseline"]);
+    await expect(api.getBattery("module-1")).rejects.toThrow(/not due/);
+    expect(store.getState().study["module-1"].answers).toEqual({ tlx_mental: 40 });
+  });
+
+  it("keeps the researcher's condition through consent", async () => {
     store.mutate((s) => {
       s.condition = "B";
     });
     await api.postConsent(true);
     expect(store.getState().condition).toBe("B");
-    toWeek3();
-    expect((await api.getBattery("module-1")).instruments.map((i) => i.id)).toEqual(["tlx", "efficacy", "sus"]);
-    demo.setCondition("A");
-    expect((await api.getBattery("module-1")).instruments.map((i) => i.id)).toEqual(["tlx", "efficacy", "sus", "trust"]);
   });
 
   it("saves answers as they come, then records every unanswered item as skipped on submit", async () => {
@@ -87,14 +84,11 @@ describe.skipIf(!haveFixtures)("study questionnaires through the mock API", () =
     expect(await tasks()).toEqual(["baseline"]);
   });
 
-  it("estimates the time from the items this participant is asked", async () => {
+  it("names the baseline and estimates its time from the items asked", async () => {
     await api.postConsent(true);
-    toWeek3();
-    const a = (await api.getStudyTasks()).find((t) => t.battery_id === "module-1")!;
-    demo.setCondition("B");
-    const b = (await api.getStudyTasks()).find((t) => t.battery_id === "module-1")!;
-    expect(a.minutes).toBeGreaterThan(b.minutes); // 44 items vs 28
-    expect(a.title).toBe("Module 1 questionnaire");
+    const [t] = await api.getStudyTasks();
+    expect(t.title).toBe("About you");
+    expect(t.minutes).toBe(1); // 8 items
   });
 
   it("deletes questionnaire answers when a participant withdraws and asks for deletion, and only then", async () => {

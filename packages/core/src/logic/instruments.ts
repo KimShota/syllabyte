@@ -1,59 +1,14 @@
 import {
   BATTERY_CONTENTS, INSTRUMENTS, type Instrument, type InstrumentId, type InstrumentItem,
 } from "../content/instruments";
-import type { BatteryRecord, Condition, Course, StudyModule } from "../types";
+import type { BatteryRecord, Condition } from "../types";
 import { DAY } from "../util";
-import { lecturesInOrder } from "./lectures";
 
 /**
- * When the study's questionnaires are due, what each battery contains, and how they are scored
- * (plan/study-instruments-plan.md). Batteries follow course modules, not calendar weeks (I2), because the study's
- * length is not decided.
+ * The study's questionnaire (plan/study-instruments-plan.md): what a battery contains, and how it is scored. Only the
+ * baseline ("About you") is asked now; the module batteries were dropped (2026-12-07), but their instruments, scoring
+ * and export stay so answers already given can still be read.
  */
-
-/** The configured modules, or the lectures split in two (the first half rounded up). */
-export function studyModules(course: Course): StudyModule[] {
-  const configured = course.config.study_modules;
-  if (configured && configured.length) return configured;
-  const ns = lecturesInOrder(course).map((l) => l.n);
-  if (ns.length <= 1) return [{ id: "module-1", title: "Module 1", lectures: ns }];
-  const half = Math.ceil(ns.length / 2);
-  return [
-    { id: "module-1", title: "Module 1", lectures: ns.slice(0, half) },
-    { id: "module-2", title: "Module 2", lectures: ns.slice(half) },
-  ];
-}
-
-/** The module's lecture taught last. */
-const lastLecture = (course: Course, module: StudyModule) => lecturesInOrder(course).filter((l) => module.lectures.includes(l.n)).pop();
-
-/**
- * A module has ended once the schedule has moved past the week of its last lecture: the same moment for every student,
- * whatever they watched. The demo's "treat lecture N as upcoming" (`upcomingOverride`) can end it sooner. The course
- * config's `upcoming_lecture_override` pins only the playlist (Phase 0), so it does not count here.
- */
-export function moduleEnded(course: Course, module: StudyModule, week: number, upcomingOverride: number | null): boolean {
-  if (!module.lectures.length) return false;
-  const lecture = lastLecture(course, module);
-  const last = lecture?.n ?? Math.max(...module.lectures);
-  return (lecture !== undefined && week > lecture.week) || (upcomingOverride !== null && upcomingOverride > last);
-}
-
-/**
- * When a module's battery became due: the start of the week after its last lecture's week, or `now` when the demo's
- * override ended it before then (there is no schedule moment to point at).
- */
-export function moduleEndTime(course: Course, module: StudyModule, semesterStart: number, now: number): number {
-  const lecture = lastLecture(course, module);
-  if (!lecture) return now;
-  const scheduled = semesterStart + lecture.week * 7 * DAY;
-  return scheduled <= now ? scheduled : now;
-}
-
-/** Module batteries that are due now, in module order. */
-export function dueModules(course: Course, week: number, upcomingOverride: number | null): StudyModule[] {
-  return studyModules(course).filter((m) => moduleEnded(course, m, week, upcomingOverride));
-}
 
 export function batteryKind(batteryId: string): "baseline" | "module" {
   return batteryId === "baseline" ? "baseline" : "module";

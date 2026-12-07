@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@syllabyte/core/api/client";
-import { downloadText, endFirstModule, fastOnboard, loadPersona, resetDemo, sessionLogJson, setCondition, setLogDeclined, setParticipantCode, showEmptyPlaylist, simulateNextDay, simulateNextWeek } from "@/lib/api/demo";
+import { downloadText, fastOnboard, loadPersona, resetDemo, sessionLogJson, setCondition, setLogDeclined, setParticipantCode, showEmptyPlaylist, simulateNextDay, simulateNextWeek } from "@/lib/api/demo";
 import { FIX } from "@syllabyte/core/fixtures";
 import { getState, isOnboarded, useEventCount, useStoreVersion } from "@/lib/store";
 import { Button, SegmentedRow, TextLink } from "./ui/primitives";
@@ -107,8 +107,6 @@ function DemoMenu({ onClose }: { onClose: () => void }) {
       title: "Study questionnaires (research consent)",
       items: [
         { label: "About you (baseline)", run: () => go("/study?b=baseline", ensureConsent) },
-        { label: "Module 1 questionnaire", run: () => go("/study?b=module-1", async () => { await onboarded(); endFirstModule(); }) },
-        { label: "Questionnaire card on Playlist", run: () => go("/playlist", async () => { await onboarded(); endFirstModule(); }) },
       ],
     },
     {
