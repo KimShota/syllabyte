@@ -180,8 +180,19 @@ function ToneSetting({ tone }: { tone: Tone }) {
   const [picked, setPicked] = useState<Tone | null>(null);
   const [error, setError] = useState<string | null>(null);
   const current = picked ?? tone;
-  const choose = async (id: Tone) => {
+  // a lecture already started keeps its style (plan/dialogue-tone-plan.md), so the change is confirmed first
+  const confirm = (id: Tone) => {
     if (id === current) return;
+    Alert.alert(
+      "Are you sure you want to change the conversational style?",
+      "It will change from the next lecture you upload.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Yes", onPress: () => void choose(id) },
+      ],
+    );
+  };
+  const choose = async (id: Tone) => {
     setPicked(id);
     setError(null);
     try {
@@ -205,7 +216,7 @@ function ToneSetting({ tone }: { tone: Tone }) {
               accessibilityRole="radio"
               accessibilityState={{ checked: on }}
               accessibilityLabel={`${o.label}. ${o.description}`}
-              onPress={() => void choose(o.id)}
+              onPress={() => confirm(o.id)}
               style={({ pressed }) => [styles.toneOption, pressed && { backgroundColor: colors.surfaceContainerLow }]}
             >
               <Icon name={on ? "radio-button-checked" : "radio-button-unchecked"} size={22} color={on ? colors.primary : colors.outline} />
