@@ -1,6 +1,6 @@
 import { fixtures, videoById } from "../fixtures";
 import { coveredSeconds, mergeIntervals } from "../logic/playback";
-import { feedbackRecap, learningFeedback, type LearningContext, type LearningPrompt, type LearningReflection, type LearningSession, type SessionEndReason, type SessionSummary } from "../learning";
+import { feedbackRecap, learningFeedback, type LearningContext, type LearningPrompt, type LearningReflection, type LearningSession, type PlaybackSnapshot, type SessionEndReason, type SessionSummary } from "../learning";
 import { DRIFT_POLICY, driftDecision, driftObservation, welcomeBackDecision, type Visit } from "../logic/engagementDrift";
 import type { ResponseRecord, Video } from "../types";
 import { getState, mutate, mutateQuietly, now } from "../store";
@@ -41,6 +41,17 @@ export const GLANCE_S = 10;
 /** Share of a video's unique content that must play before it counts as watched (the old rule, now on coverage). */
 export const WATCHED_COVERAGE = 0.9;
 
+/** The optional split of playing time by speed: a few known speeds, none negative, adding up to `elapsed_s`. */
+function validRates(p: PlaybackSnapshot): boolean {
+  const r = p.elapsed_by_rate;
+  if (r === undefined) return true;
+  if (!r || typeof r !== "object" || Array.isArray(r)) return false;
+  const rows = Object.entries(r);
+  if (rows.length > 10) return false;
+  if (!rows.every(([k, v]) => /^\d+(\.\d+)?$/.test(k) && Number(k) > 0 && Number(k) <= 4 && Number.isFinite(v) && v >= 0)) return false;
+  return Math.abs(rows.reduce((n, [, v]) => n + v, 0) - p.elapsed_s) <= 0.01 + p.elapsed_s * 1e-9;
+}
+
 export function learningApi(markWatched: (videoId: string) => Promise<void>): Pick<Api,
   "recordLearningPlayback" | "postLearningCheckIn" | "recordLearningFeedbackAction" | "getLearningReflection" | "recordLearningAway"
   | "evaluateLearningBoundary" | "respondToLearningPrompt" | "finishLearningSession" | "getPendingReflection" | "dismissReflection"
@@ -56,7 +67,7 @@ export function learningApi(markWatched: (videoId: string) => Promise<void>): Pi
         || p.position_s < 0 || p.position_s > p.duration_s || !["video", "demo"].includes(p.source)
         || !Array.isArray(p.intervals) || p.intervals.length > 10000
         || p.intervals.some((i) => !Array.isArray(i) || i.length !== 2 || !i.every(Number.isFinite) || i[0] < 0 || i[1] <= i[0] || i[1] > p.duration_s)
-        || coveredSeconds(p.intervals) > p.exposure_s + 0.01) throw new Error("Invalid playback observation");
+        || coveredSeconds(p.intervals) > p.exposure_s + 0.01 || !validRates(p)) throw new Error("Invalid playback observation");
       const s = session(input);
       const old = s.playback[input.playbackId];
       if (old && (old.videoId !== input.videoId || old.snapshot.source !== p.source || old.snapshot.duration_s !== p.duration_s)) throw new Error("Playback identity changed");

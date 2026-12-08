@@ -545,7 +545,7 @@ export type EventVerb =
   | "claim_slide_viewed" | "claim_verdict" | "error_reported" | "difficulty_rated" | "jol_answered"
   | "self_explanation_saved" | "next_session_answered" | "course_video_added" | "data_downloaded" | "model_reset"
   | "study_shown" | "study_started" | "study_submitted" | "study_snoozed" | "terms_opened" | "term_opened"
-  | "emphasis_chosen" | "tone_chosen";
+  | "emphasis_chosen" | "tone_chosen" | "pause_ended";
 
 export interface AppEvent {
   id: string;

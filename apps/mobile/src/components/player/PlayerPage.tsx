@@ -18,6 +18,7 @@ import { useAutoHide } from "./useAutoHide";
 import { usePlayback } from "./usePlayback";
 import { api } from "@syllabyte/core/api/client";
 import { track } from "@syllabyte/core/events";
+import { pauseStep, type EndedPause, type OpenPause, type PauseCause } from "@syllabyte/core/logic/pauses";
 import { termList } from "@syllabyte/core/logic/terms";
 import type { VideoTerm } from "@syllabyte/core/types";
 import { formatTime } from "@/data/selectors";
@@ -114,14 +115,55 @@ export function PlayerPage({
   }, [onBusy, busy]);
 
   const { seek, pause } = pb;
+  // what made the next play/pause change (a tap, a prompt), for the pause log below
+  const pauseCause = useRef<{ cause: PauseCause; at: number } | null>(null);
+  const causePause = useCallback((cause: PauseCause) => {
+    pauseCause.current = { cause, at: Date.now() };
+  }, []);
   const done = useRef(0);
   useEffect(() => {
     // a command waits for its own video: "rewatch" scrolls back first, then seeks
     if (!command || command.id === done.current || command.videoId !== videoId) return;
     done.current = command.id;
     if (command.kind === "seek") seek(command.t);
-    else pause();
-  }, [command, seek, pause, videoId]);
+    else {
+      causePause("prompt");
+      pause();
+    }
+  }, [command, seek, pause, videoId, causePause]);
+
+  // Pauses for the research log (logic/pauses.ts): when the student paused, why, and how long the pause lasted.
+  const videoKey = videoId ?? ku.id;
+  const openPause = useRef<OpenPause | null>(null);
+  const wasVisible = useRef(false);
+  const timeNow = useRef(pb.time);
+  const speedNow = useRef(speed);
+  useEffect(() => {
+    timeNow.current = pb.time;
+    speedNow.current = speed;
+  }, [pb.time, speed]);
+  const endPause = useCallback((e: EndedPause) => {
+    const r = (n: number) => Math.round(n * 10) / 10;
+    track("pause_ended", { type: "video", id: videoKey }, { from: r(e.pause.t), t: r(e.t), paused_s: r(e.paused_s), how: e.how, cause: e.pause.cause });
+  }, [videoKey]);
+  useEffect(() => {
+    // a cause is the reason for the change that follows it straight away, never for a later one
+    const given = pauseCause.current && Date.now() - pauseCause.current.at < 2000 ? pauseCause.current.cause : null;
+    pauseCause.current = null;
+    const step = pauseStep(openPause.current, wasVisible.current, { visible: active, playing: pb.playing, ended: pb.ended, at: Date.now(), t: timeNow.current }, given);
+    wasVisible.current = active;
+    openPause.current = step.open;
+    if (step.ended) endPause(step.ended);
+    if (step.started) {
+      track("video_pause", { type: "video", id: videoKey }, { t: Math.round(step.started.t * 10) / 10, cause: step.started.cause, speed: speedNow.current });
+    }
+  }, [active, pb.playing, pb.ended, videoKey, endPause]);
+  // a page taken out of the feed while paused ends its pause as "left"
+  useEffect(() => () => {
+    const open = openPause.current;
+    openPause.current = null;
+    if (open) endPause({ pause: open, at: Date.now(), t: timeNow.current, how: "left", paused_s: (Date.now() - open.startedAt) / 1000 });
+  }, [endPause]);
 
   // how far in the student got (drives "pick up where you left off"), saved when they swipe away or leave
   const reached = useRef(0);
@@ -235,6 +277,7 @@ export function PlayerPage({
     if (!shown) controls.reveal();
     else tapTimer.current = setTimeout(() => {
       tapTimer.current = null;
+      causePause("tap");
       toggleNow.current();
     }, DOUBLE_TAP_MS);
   }
@@ -264,7 +307,10 @@ export function PlayerPage({
           // a screen reader's double tap is one activation: no waiting for a second tap
           if (e.nativeEvent.actionName === "activate") {
             if (!shown) controls.reveal();
-            else pb.toggle();
+            else {
+              causePause("tap");
+              pb.toggle();
+            }
           } else seek(pb.time + (e.nativeEvent.actionName === "increment" ? SKIP_S : -SKIP_S), pb.ended);
         }}
         // pageX, not locationX: locationX is measured from whichever child view was touched (the video, a scene card)
@@ -346,6 +392,7 @@ export function PlayerPage({
                     accessibilityRole="menuitem"
                     accessibilityState={{ selected: s === speed }}
                     onPress={() => {
+                      if (s !== speed) track("speed_changed", { type: "video", id: videoKey }, { from: speed, to: s, t: at(), via: "player" });
                       onSpeed(s);
                       setSpeedOpen(false);
                     }}
