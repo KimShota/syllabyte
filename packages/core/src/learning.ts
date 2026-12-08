@@ -5,6 +5,8 @@ export interface PlaybackSnapshot {
   sequence: number;
   intervals: PlaybackInterval[];
   elapsed_s: number;
+  /** `elapsed_s` split by the playback speed it played at ("1.5": 12.3); missing on snapshots from older phones */
+  elapsed_by_rate?: Record<string, number>;
   exposure_s: number;
   position_s: number;
   duration_s: number;

@@ -55,6 +55,19 @@ describe("PlaybackMeter", () => {
     expect(s.elapsed_s).toBeCloseTo(5, 5);
   });
 
+  it("splits playing time by speed, and a restart clears the split", () => {
+    const m = new PlaybackMeter(60, "video");
+    let at = play(m, 0, 4, 0, 1);
+    m.boundary(); // the speed changed
+    at = play(m, 4, 3, at + 250, 1.5);
+    const s = m.snapshot();
+    expect(s.elapsed_by_rate?.["1"]).toBeCloseTo(4, 5);
+    expect(s.elapsed_by_rate?.["1.5"]).toBeCloseTo(3, 5);
+    expect(Object.values(s.elapsed_by_rate!).reduce((a, b) => a + b, 0)).toBeCloseTo(s.elapsed_s, 9);
+    m.restart();
+    expect(m.snapshot().elapsed_by_rate).toEqual({});
+  });
+
   it("does not count paused samples or a long gap between callbacks (background, buffering)", () => {
     const m = new PlaybackMeter(60, "video");
     m.sample(0, 0, false, 1);
@@ -158,6 +171,19 @@ describe.skipIf(!haveFixtures)("learning API", () => {
     r = await api.recordLearningPlayback({ ...ctx, playbackId: "playback-b", videoId: vid().id, snapshot: snap(d, [[d * 0.3, d]], 2) });
     expect(r.completedNow).toBe(false);
     expect(store.getState().watched[vid().id]?.views).toBe(1);
+  });
+
+  it("keeps the split of playing time by speed, and refuses one that doesn't add up or names an odd speed", async () => {
+    const d = vid().duration_s;
+    const input = (rates: unknown, id: string) => ({ ...ctx, playbackId: id, videoId: vid().id,
+      snapshot: { ...snap(d, [[0, 10]], 1), elapsed_s: 8, exposure_s: 10, elapsed_by_rate: rates } as PlaybackSnapshot });
+    await api.recordLearningPlayback(input({ "1": 4, "1.5": 4 }, "playback-a"));
+    const kept = Object.values(store.getState().learning_sessions[ctx.sessionId].playback)[0];
+    expect(kept.snapshot.elapsed_by_rate).toEqual({ "1": 4, "1.5": 4 });
+    await api.recordLearningPlayback(input(undefined, "playback-old")); // an older phone sends none
+    for (const bad of [{ "1": 5 }, { "1": -1, "1.5": 9 }, { fast: 8 }, { "9": 8 }, [8], null]) {
+      await expect(api.recordLearningPlayback(input(bad, "playback-b"))).rejects.toThrow("Invalid playback observation");
+    }
   });
 
   it("real and stand-in playback don't add up to a completion", async () => {

@@ -8,6 +8,7 @@ import { BackButton, Header } from "@/components/Header";
 import { Icon, type IconName } from "@/components/Icon";
 import { T } from "@/components/T";
 import { api } from "@syllabyte/core/api/client";
+import { track } from "@syllabyte/core/events";
 import { simulateNextDay, simulateNextWeek } from "@syllabyte/core/api/demo";
 import Constants from "expo-constants";
 import { BACKEND_LABEL, REMOTE } from "@/data/backend";
@@ -91,7 +92,11 @@ export default function Profile() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Playback speed default, ${speed}x. Tap to change`}
-                onPress={() => setPrefs({ speed: SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length] })}
+                onPress={() => {
+                  const to = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+                  track("speed_changed", { type: "setting" }, { from: speed, to, via: "profile" });
+                  setPrefs({ speed: to });
+                }}
                 style={styles.speedChip}
               >
                 <T variant="codeSm" color={colors.primaryDeep} style={{ fontFamily: fonts.monoSemibold }}>

@@ -17,6 +17,8 @@ export class PlaybackMeter {
   private intervals: PlaybackInterval[] = [];
   private elapsed = 0;
   private exposure = 0;
+  /** playing time (wall seconds) at each playback speed, keyed by the speed: "1", "1.5" */
+  private elapsedByRate: Record<string, number> = {};
   private position = 0;
   private sequence = 0;
   constructor(private duration: number, private source: PlaybackSnapshot["source"]) {}
@@ -30,6 +32,7 @@ export class PlaybackMeter {
   restart() {
     this.intervals = [];
     this.elapsed = 0;
+    this.elapsedByRate = {};
     this.exposure = 0;
     this.sequence = 0;
   }
@@ -49,7 +52,9 @@ export class PlaybackMeter {
     // Up to 1.5s between callbacks; tolerate native timestamp jitter, never a seek or suspension.
     if (wall <= 0 || wall > 1.5 || content <= 0 || content > wall * rate + 0.2) return;
     this.intervals = mergeIntervals([...this.intervals, [previous.position, position]]);
-    this.elapsed += Math.min(wall, content / rate);
+    const played = Math.min(wall, content / rate);
+    this.elapsed += played;
+    this.elapsedByRate[String(rate)] = (this.elapsedByRate[String(rate)] ?? 0) + played;
     this.exposure += content;
     this.sequence += 1;
   }
@@ -57,7 +62,7 @@ export class PlaybackMeter {
   snapshot(): PlaybackSnapshot {
     return {
       sequence: this.sequence, intervals: this.intervals.map(([a, b]) => [a, b]),
-      elapsed_s: this.elapsed, exposure_s: this.exposure, position_s: this.position,
+      elapsed_s: this.elapsed, elapsed_by_rate: { ...this.elapsedByRate }, exposure_s: this.exposure, position_s: this.position,
       duration_s: this.duration, source: this.source,
     };
   }
