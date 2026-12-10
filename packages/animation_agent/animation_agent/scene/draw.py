@@ -485,8 +485,13 @@ class PictureRunner:
         if view.get("yaxis", True):
             out[f"{name}:yaxis"] = Line([lay.yaxis_x, y0, 0], [lay.yaxis_x, y1, 0], stroke_width=2, color=GREY_B)
         # tick labels along the plot's bottom and left edges; their marks on the axes themselves
+        here = M.view_bar_names(view) if lay.named else {}
         for t, text, c in lay.xticks:
             sx = lay.to_screen((t, 0))[0]
+            if lay.named:  # this snapshot's own name for the place; a place it draws nothing at stays unnamed
+                text = here.get(round(t, 9))
+                if text is None:
+                    continue
             out[f"{name}:xtick:{text}"] = VGroup(
                 Line([sx, lay.xaxis_y - 0.05, 0], [sx, lay.xaxis_y + 0.05, 0], stroke_width=2, color=GREY_B),
                 Text(text, font_size=FONT, color=GREY_B).move_to([c[0], c[1], 0]))

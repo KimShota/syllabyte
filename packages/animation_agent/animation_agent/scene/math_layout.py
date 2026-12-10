@@ -379,15 +379,29 @@ def _bar_names(views: list[dict]) -> list[tuple[float, str]]:
         for it in v["items"].values():
             if (it["type"] == "bars" and not it.get("names")) or (it["type"] == "box" and not it.get("name")):
                 return []
+    # each place keeps its longest name, for room: the name drawn is the snapshot's own (view_bar_names). The last
+    # name written there stood for every snapshot: bars named sick/healthy, renamed true +/false + later, showed
+    # "true +" under the sick bar from the start (runs/expert-study, 2026-12-10)
     out: dict[float, str] = {}
     for v in views:
-        for it in v["items"].values():
-            if it["type"] == "bars" and it.get("names"):
-                for (x0, x1, _h), name in zip(it["bars"], it["names"]):
-                    out[round((x0 + x1) / 2, 9)] = name
-            elif it["type"] == "box" and it.get("name"):
-                out[round(it["x"], 9)] = it["name"]
+        for t, name in view_bar_names(v).items():
+            if len(name) > len(out.get(t, "")):
+                out[t] = name
     return sorted(out.items())
+
+
+def view_bar_names(view: dict) -> dict[float, str]:
+    """The names one snapshot gives its bar places (x -> name): its named bars and boxes. Where two things are
+    named at one place, the one drawn first names it: bars drawn inside others are a part of them (the positives
+    among 980 healthy and 20 sick people), and their names took the groups' away (runs/expert-study, 2026-12-10)."""
+    out: dict[float, str] = {}
+    for it in view["items"].values():
+        if it["type"] == "bars" and it.get("names"):
+            for (x0, x1, _h), name in zip(it["bars"], it["names"]):
+                out.setdefault(round((x0 + x1) / 2, 9), name)
+        elif it["type"] == "box" and it.get("name"):
+            out.setdefault(round(it["x"], 9), it["name"])
+    return out
 
 
 NAME_GAP = 0.06  # the least room between two names on one row
@@ -432,6 +446,7 @@ class AxesLayout:
     inline: set = field(default_factory=set)  # labels set into their curve, by (key, label text)
     dropped: list = field(default_factory=list)  # labels with no clear place, left out
     inside_spots: dict = field(default_factory=dict)  # a bar value's place inside its bar (drawn white there)
+    named: bool = False  # the x ticks are bar names, each snapshot drawing its own (view_bar_names)
 
     def to_screen(self, p) -> tuple[float, float]:
         x0, x1, y0, y1 = self.box
@@ -563,6 +578,7 @@ def axes_layout(views: list[dict], region) -> AxesLayout:
                     y = (y[0], hi)
                     yt = nice_ticks(*y) if yaxis else []
     lay = AxesLayout(box, x, y, [], [], 0.0, 0.0, None, None, {}, {}, set())
+    lay.named = bool(named)
     lay.xaxis_y = lay.to_screen((0, min(max(0.0, y[0]), y[1])))[1] if yaxis else bottom
     lay.yaxis_x = lay.to_screen((min(max(0.0, x[0]), x[1]), 0))[0]
     obstacles = Obstacles()

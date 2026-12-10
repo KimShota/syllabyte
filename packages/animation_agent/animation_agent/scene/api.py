@@ -2339,6 +2339,10 @@ def tex_symbols(tex: str) -> int:
 
 def _tex(line, what: str = "formula line") -> str:
     s = "".join(_TEX_ESCAPES.get(ch, ch) for ch in str(line)).strip()
+    if r"\begin" not in s:
+        # a formula line is one row: "\\ " is a doubled "\ " (a space), not a line break. As a break it drew
+        # "P(D)=0.02," over "P(T|D)=0.95" in the room of one line, on the next line (runs/expert-study, 2026-12-10)
+        s = re.sub(r"\\\\(?=\s)", r"\\", s)
     if not s:
         raise PictureError(f"a {what} is empty")
     if (n := tex_symbols(s)) > MAX_TEX_SYMBOLS:

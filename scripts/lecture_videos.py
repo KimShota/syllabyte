@@ -7,7 +7,7 @@ Reads a scripts/lecture_plan_compare.py folder (input.json, after.json) and writ
 folder per unit, overlap.json, critiques.json, report.md and index.html (the videos side by side).
 
     .venv/bin/python scripts/lecture_videos.py runs/lecture-plan/prob-ch9 [--level 2] [--workers 3] [--only ku-a ku-b]
-        [--tone academic] [--tag=-academic]
+        [--tone academic] [--emphasis intuition|formal] [--tag=-academic]
 """
 
 from __future__ import annotations
@@ -62,6 +62,8 @@ def main() -> None:
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--tag", default="", help="appended to the output folder's name, e.g. -v2")
     ap.add_argument("--tone", default="casual", choices=["casual", "academic"], help="how the characters talk")
+    ap.add_argument("--emphasis", default="balanced", choices=["intuition", "balanced", "formal"],
+                    help="the student's explanation emphasis")
     args = ap.parse_args()
 
     inp = json.loads((args.folder / "input.json").read_text())
@@ -84,7 +86,7 @@ def main() -> None:
         prereqs = [{"id": p, "title": all_by_id[p]["title"], "short_title": all_by_id[p]["short_title"]}
                    for p in u.prerequisites if p in all_by_id]
         payload = {
-            "deck_id": args.folder.name, "ku": u.model_dump(mode="json"), "level": args.level, "emphasis": "balanced",
+            "deck_id": args.folder.name, "ku": u.model_dump(mode="json"), "level": args.level, "emphasis": args.emphasis,
             "tone": args.tone,
             "lecture_n": inp["lecture_n"], "topic_id": args.folder.name, "short_title": u.short_title,
             "course_name": inp["course_name"], "syllabus_text": inp["syllabus_text"], "prereqs": prereqs,
@@ -120,7 +122,7 @@ def main() -> None:
         m = RunManifest(run_id=f"step5-critic-{kid}")
         try:
             res = critique_storyboard(Script.model_validate(script), corpus, by_id[kid], level=args.level, manifest=m,
-                                      tone=args.tone)
+                                      tone=args.tone, emphasis=args.emphasis)
             score = res.rounds[0]
             critiques[kid] = {"scores": score.model_dump(exclude={"issues"}), "issues": score.issues,
                               "scope": [i for i in score.issues if i.lower().startswith("scope")]}

@@ -734,6 +734,36 @@ def test_named_bars_beside_unnamed_ones_keep_the_number_scale():
     assert [text for _t, text, _c in m.xticks] and all(text.isdigit() and int(text) % 10 == 0 for _t, text, _c in m.xticks)
 
 
+def test_renamed_bars_show_each_snapshots_own_names():
+    # bars named sick/healthy, then redrawn as true +/false +: the later names stood under the sick and healthy
+    # bars from the start (runs/expert-study, 2026-12-10, the Bayes video at Level 1)
+    from animation_agent.scene.math_layout import view_bar_names
+
+    src = ("a = axes('a')\na.bars('g', [20, 980], labels=['sick', 'healthy'])\nsnap('pop')\n"
+           "a.bars('g', [19, 98], labels=['true +', 'false +'])\nsnap('pos')")
+    snaps = run(src)
+    m = L.plan(snaps, 5.0, 4.7, 2.35).math["a"]
+    assert m.named and len(m.xticks) == 2
+    assert [view_bar_names(s["views"]["a"])[round(t, 9)] for s in snaps for t, _x, _c in m.xticks] == \
+        ["sick", "healthy", "true +", "false +"]
+
+
+def test_bars_drawn_inside_others_leave_the_groups_their_names():
+    from animation_agent.scene.math_layout import view_bar_names
+
+    src = ("a = axes('a')\na.bars('pop', [980, 20], labels=['healthy', 'disease'])\n"
+           "a.bars('pos', [98, 19], labels=['false +', 'true +'])\nsnap()")
+    assert list(view_bar_names(run(src)[0]["views"]["a"]).values()) == ["healthy", "disease"]
+
+
+def test_a_doubled_tex_space_in_a_formula_line_is_a_space_not_a_line_break():
+    # "P(D)=0.02,\\ P(T|D)=0.95" broke the line in two, drawn in the room of one (runs/expert-study, 2026-12-10)
+    snaps = run("f = formula('f')\nf.add(r'P(D)=0.02,\\\\ P(T|D)=0.95')\nsnap()")
+    assert snaps[0]["views"]["f"]["lines"] == [r"P(D)=0.02,\ P(T|D)=0.95"]
+    snaps = run("f = formula('f')\nf.add(r'\\begin{cases} 1 \\\\ 2 \\end{cases}')\nsnap()")
+    assert "\\\\ 2" in snaps[0]["views"]["f"]["lines"][0]  # a break inside an environment stays
+
+
 def test_too_many_named_bars_for_two_rows_drop_every_other_name():
     from animation_agent.scene.math_layout import text_half
 
