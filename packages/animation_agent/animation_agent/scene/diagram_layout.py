@@ -521,7 +521,9 @@ def _flow_layout(views: list[dict], region) -> FlowLayout:
                 if not across:
                     pos[key] = np.array([region.cx + c + s / 2, centre_y + span / 2 - (along + span / 2)])
                 else:
-                    pos[key] = np.array([region.cx - span / 2 + (along + span / 2), centre_y + spread / 2 - c - s / 2])
+                    # c runs from -spread/2, so the first box's top is at centre_y + spread/2 (this added another
+                    # spread/2, raising each layer by half its spread: off the area's top, chains crooked)
+                    pos[key] = np.array([region.cx - span / 2 + (along + span / 2), centre_y - c - s / 2])
                 c += s + spacing
             at += m + gap
         out: dict[str, list[np.ndarray]] = {}

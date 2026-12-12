@@ -790,3 +790,28 @@ def test_a_view_is_retitled_when_it_starts_showing_something_else():
     m = L.plan(snaps[:2], 3.8, 4.7, 2.35).math["a"]
     half = text_half("dice sum")[0]
     assert m.xlabel[0] + half <= 3.8 / 2 + 0.2
+
+
+def test_a_left_to_right_flow_keeps_every_box_inside_its_area_and_on_one_line():
+    # an RNN step (old state h0 and input x1 into A, out to h1) put h0 above the screen's top and drew x1 -> A -> h1
+    # crooked: each layer was raised by half its spread (runs/expert-study ml-l16 more intuition, 2026-12-12)
+    from animation_agent.scene import api as A
+
+    f = A.flow('f', direction='right', title='step 1')
+    for key in ('h0', 'A', 'h1', 'x1'):
+        f.box(key, key, shape='box' if key == 'A' else 'circle')
+    f.arrow('h0', 'A'); f.arrow('x1', 'A'); f.arrow('A', 'h1')
+    region = L.Region(0.0, 3.5, 4.2, 3.0)
+    lay = DL.flow_layout([f.state()], region)
+    for key, (c, w, h) in lay.boxes.items():
+        assert region.bottom - 1e-6 <= c[1] - h / 2 and c[1] + h / 2 <= region.top + 1e-6, key
+    ys = {key: c[1] for key, (c, _w, _h) in lay.boxes.items()}
+    assert abs(ys['A'] - ys['h1']) < 1e-6  # one box in each of these layers: both on the centre line
+    assert abs((ys['h0'] + ys['x1']) / 2 - ys['A']) < 1e-6  # the two inputs sit evenly about it
+
+    g = A.flow('g', direction='right')
+    for key in ('x', 'A', 'h'):
+        g.box(key, key, shape='box' if key == 'A' else 'circle')
+    g.arrow('x', 'A'); g.arrow('A', 'h')
+    chain = DL.flow_layout([g.state()], region)
+    assert len({round(c[1], 6) for c, _w, _h in chain.boxes.values()}) == 1  # a chain of mixed shapes is straight
