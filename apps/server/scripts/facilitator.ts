@@ -4,14 +4,20 @@
 //   npm run facilitator -- show S-ABCDE
 //   npm run facilitator -- advance S-ABCDE 7          (days)
 //   npm run facilitator -- reset S-ABCDE              (test accounts only: recorded times would go backwards)
+// Lectures open when the one before is complete (packages/core/src/logic/unlock.ts). For a student who is stuck:
+//   npm run facilitator -- lectures S-ABCDE           (what each lecture still needs)
+//   npm run facilitator -- unlock S-ABCDE "reason"    (opens the next lecture; the reason is kept with their record)
 import { advanceClock, getClock, resetClock } from "../src/clock";
+import { Courses } from "../src/courses";
 import { openDb } from "../src/db";
+import { StateRunner } from "../src/runner";
+import { standings, unlockLecture } from "../src/unlock";
 
 const db = openDb(process.env.SYLLABYTE_DB ?? "data/syllabyte.db");
 const [cmd, code, arg] = process.argv.slice(2);
 
 function usage(): never {
-  console.error("usage: npm run facilitator -- list | show <code> | advance <code> <days> | reset <code>");
+  console.error("usage: npm run facilitator -- list | show <code> | advance <code> <days> | reset <code> | lectures <code> | unlock <code> <reason>");
   process.exit(1);
 }
 
@@ -22,6 +28,30 @@ if (cmd === "list") {
   process.exit(0);
 }
 if (!cmd || !code) usage();
+
+if (cmd === "lectures" || cmd === "unlock") {
+  const off = (name: string) => ["off", "0", "false", "no"].includes((process.env[name] ?? "").trim().toLowerCase());
+  const courses = new Courses(db, Date.now, { ...(off("SYLLABYTE_UNLOCK") ? { unlock_by_completion: false } : {}), ...(off("SYLLABYTE_UNLOCK_QUIZZES") ? { unlock_requires_quizzes: false } : {}) });
+  const runner = new StateRunner(db, { courseFor: (id) => courses.fixturesFor(id), courseIdOf: (id) => courses.courseOf(id) });
+  try {
+    if (cmd === "unlock") {
+      const r = await unlockLecture(db, courses, runner, code, arg ?? "");
+      console.log(`${code}: lecture ${r.opened} is open. Counted as complete: ${r.passed_over.join(", ") || "none"}. Reason kept: ${r.reason}`);
+    }
+    for (const l of await standings(db, courses, runner, code)) {
+      const left = [
+        l.check_done ? "" : "pre-check", l.check_done && l.being_made.length ? `${l.being_made.length} videos being made` : "", l.failed.length ? `${l.failed.length} videos failed` : "",
+        l.unwatched.length ? `${l.unwatched.length} videos to watch` : "", l.unanswered.length ? `quiz to answer in: ${l.unanswered.join(", ")}` : "",
+      ].filter(Boolean);
+      const state = l.record?.completed_by ? "passed over by a researcher" : l.record?.completed_at ? "complete" : l.open ? "open" : "locked";
+      console.log(`  ${l.lecture_n}. ${l.title}: ${state}${!l.record?.completed_at && l.open && left.length ? ` (${left.join("; ")})` : ""}`);
+    }
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(1);
+  }
+  process.exit(0);
+}
 
 let out;
 try {

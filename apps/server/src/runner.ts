@@ -1,4 +1,4 @@
-import { mockApi, questionBankLectures, questionNeedsNow, syncPlaylistWithVideos } from "@syllabyte/core/api/mock";
+import { mockApi, questionBankLectures, questionNeedsNow, syncLectureUnlocks, syncPlaylistWithVideos } from "@syllabyte/core/api/mock";
 import { FIX, currentCourseId, setFixtures } from "@syllabyte/core/fixtures";
 import { setEventEnv, trackReceived, type EventMeta } from "@syllabyte/core/events";
 import { freshState, getEventVersion, getQuietVersion, getState, getVersion, mutate, now, replaceState } from "@syllabyte/core/store";
@@ -59,7 +59,11 @@ export class StateRunner {
     const q = getQuietVersion();
     // a video made since their last request joins their playlist (core's syncPlaylistWithVideos); after the versions
     // are noted, so the change is saved
-    if (course) syncPlaylistWithVideos();
+    // and a lecture they completed opens the next (core's syncLectureUnlocks)
+    if (course) {
+      syncLectureUnlocks();
+      syncPlaylistWithVideos();
+    }
     // the next-session cap counts per visit; the phone sends one id per app launch
     if (visit && getState().visit.id !== visit) {
       mutate((s) => {
@@ -112,7 +116,7 @@ export class StateRunner {
     const active = this.opts.courseIdOf?.(userId) ?? NO_COURSE;
     const live = getState();
     const part = (d: Partial<DemoState>): Omit<CourseExport, "course_id" | "code" | "name" | "active"> => ({
-      profile: { levels: d.levels ?? {}, made: d.made ?? {}, made_emphasis: d.made_emphasis ?? {}, made_tone: d.made_tone ?? {}, sittings: d.sittings ?? {} },
+      profile: { levels: d.levels ?? {}, made: d.made ?? {}, made_emphasis: d.made_emphasis ?? {}, made_tone: d.made_tone ?? {}, sittings: d.sittings ?? {}, lecture_progress: d.lecture_progress ?? {} },
       learning_sessions: d.learning_sessions ?? {}, misconception_requests: d.misconception_requests ?? [], responses: d.responses ?? [], notes: d.notes ?? [], self_explanations: d.self_explanations ?? [],
       reports: d.reports ?? [],
     });
@@ -140,7 +144,7 @@ export interface CourseExport {
   name: string;
   /** the course they were in when they downloaded */
   active: boolean;
-  profile: Pick<DemoState, "levels" | "made" | "made_emphasis" | "made_tone" | "sittings">;
+  profile: Pick<DemoState, "levels" | "made" | "made_emphasis" | "made_tone" | "sittings" | "lecture_progress">;
   responses: DemoState["responses"];
   notes: DemoState["notes"];
   self_explanations: DemoState["self_explanations"];

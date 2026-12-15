@@ -3,6 +3,7 @@ import type { CourseListItem } from "@syllabyte/core/api/types";
 import { misconceptionClips } from "@syllabyte/core/api/misconception";
 import { assembleCourse, type DeckResult } from "@syllabyte/core/logic/assemble";
 import { kuEmphasis, kuTone, studentTone, videoRequests, type VideoRequest } from "@syllabyte/core/logic/videoRequests";
+import { openLectures, type LectureProgress } from "@syllabyte/core/logic/unlock";
 import type { AppSettings, CourseConfig, DemoState, Emphasis, Fixtures, Item, ItemTier, Level, MisconceptionClip, MisconceptionRequest, QuestionNeed, SittingState, Tone, Video } from "@syllabyte/core/types";
 import type { Db } from "./db";
 import { CLIP_ITEM, videoVariant } from "./uploads";
@@ -314,12 +315,14 @@ export class Courses {
     const decks = this.decks(courseId)
       .filter((d) => d.status === "ready" && d.result_json && d.lecture_id && nOf.has(d.lecture_id))
       .map((d) => ({ lecture_n: nOf.get(d.lecture_id!)!, result: JSON.parse(d.result_json!) as DeckResult }));
+    // a lecture whose topics are still to come is waited for; one whose slides failed is not (core's logic/unlock.ts)
+    const analyzing = new Set(this.decks(courseId).filter((d) => d.status === "queued" || d.status === "processing").map((d) => d.lecture_id));
     const links = this.db.prepare("SELECT ku_id, prereq_id FROM ku_links WHERE course_id = ?").all(courseId) as { ku_id: string; prereq_id: string }[];
     const fx = assembleCourse({
       id: course.id,
       code: course.code,
       name: course.name,
-      lectures: lectures.map((l) => ({ n: l.n, title: l.title, position: l.position ?? l.n })),
+      lectures: lectures.map((l) => ({ n: l.n, title: l.title, position: l.position ?? l.n, pending: analyzing.has(l.id) })),
       decks,
       questions: this.questions(courseId).map((q) => q.item),
       question_failures: this.questionFailures(courseId),
@@ -341,7 +344,7 @@ export class Courses {
   fixturesFor(userId: string): Fixtures | null {
     const id = this.courseOf(userId);
     if (!id) return null;
-    const fx = this.fixtures(id);
+    const shared = this.fixtures(id);
     const rows = this.db.prepare("SELECT ku_id, level, emphasis, tone, video_json, items_json FROM videos WHERE course_id = ?").all(id) as {
       ku_id: string;
       level: number;
@@ -350,19 +353,29 @@ export class Courses {
       video_json: string;
       items_json: string;
     }[];
-    const { levels, made, madeEmphasis, madeTone, tone, sittings, requests } = this.studentLevels(userId);
+    const { levels, made, madeEmphasis, madeTone, tone, sittings, progress, requests } = this.studentLevels(userId);
+    /** the video this student's is, or will be: one made for them, else the one their answers and choices ask for */
+    const theirs = (r: { ku_id: string; level: number; emphasis: Emphasis; tone: Tone }): boolean => {
+      const pinned = made[r.ku_id] !== undefined;
+      if ((made[r.ku_id] ?? levels[r.ku_id]?.level) !== r.level) return false;
+      if ((pinned ? (madeEmphasis[r.ku_id] ?? "balanced") : kuEmphasis(shared.course, sittings, r.ku_id)) !== r.emphasis) return false;
+      // a video made for them keeps the tone it was made in; one not made yet has its lecture's tone, fixed at the
+      // lecture check's first answer (their setting now for a lecture not started)
+      return (pinned ? (madeTone[r.ku_id] ?? "casual") : kuTone(shared.course, sittings, r.ku_id, tone)) === r.tone;
+    };
+    // a classmate's video for a lecture this student hasn't opened stays out of their course until it opens
+    const open = shared.course.config.unlock_by_completion ? openLectures(shared.course, progress, sittings) : null;
+    const lectureOf = new Map(shared.course.kus.map((k) => [k.id, k.lecture_n]));
+    const lockedFor = (kuId: string) => open !== null && made[kuId] === undefined && !open.has(lectureOf.get(kuId) ?? 0);
+    const failed = (this.db.prepare("SELECT ku_id, level, emphasis, tone FROM video_requests WHERE course_id = ? AND status = 'failed'").all(id) as
+      { ku_id: string; level: number; emphasis: Emphasis; tone: Tone }[]).filter(theirs).map((r) => r.ku_id);
+    const fx: Fixtures = failed.length ? { ...shared, video_failures: failed } : shared;
     const clips = this.clipsFor(id, requests);
     if (!rows.length) return clips.length ? { ...fx, misconception_clips: clips } : fx;
     const videos: Video[] = [];
     const items: Item[] = [];
     for (const r of rows) {
-      const want = made[r.ku_id] ?? levels[r.ku_id]?.level;
-      if (want !== r.level) continue;
-      const emphasis = made[r.ku_id] !== undefined ? (madeEmphasis[r.ku_id] ?? "balanced") : kuEmphasis(fx.course, sittings, r.ku_id);
-      if (emphasis !== r.emphasis) continue;
-      // a video made for them keeps the tone it was made in; one not made yet has its lecture's tone, fixed at the
-      // lecture check's first answer (their setting now for a lecture not started)
-      if ((made[r.ku_id] !== undefined ? (madeTone[r.ku_id] ?? "casual") : kuTone(fx.course, sittings, r.ku_id, tone)) !== r.tone) continue;
+      if (!theirs(r) || lockedFor(r.ku_id)) continue;
       // L2 for balanced casual (as before either existed, so old links stay valid), L2-formal, L2-academic, ...
       const variant = videoVariant(r.level, r.emphasis, r.tone);
       const base = `/api/media/${id}/${r.ku_id}/${variant.slice(1)}`;
@@ -395,6 +408,7 @@ export class Courses {
     /** the tone their setting asks for now: a lecture's tone once its check has an answer is its own (kuTone) */
     tone: Tone;
     sittings: Record<string, SittingState>;
+    progress: LectureProgress;
     requests: MisconceptionRequest[];
   } {
     const courseId = this.courseOf(userId);
@@ -402,11 +416,11 @@ export class Courses {
     // settings live in the student's profile, one for all their courses (src/state.ts PROFILE_KEYS)
     const profile = this.db.prepare("SELECT json FROM user_profile WHERE user_id = ?").get(userId) as { json: string } | undefined;
     const tone = studentTone(profile ? (JSON.parse(profile.json) as { settings?: Partial<AppSettings> }).settings : undefined);
-    if (!row) return { levels: {}, made: {}, madeEmphasis: {}, madeTone: {}, tone, sittings: {}, requests: [] };
+    if (!row) return { levels: {}, made: {}, madeEmphasis: {}, madeTone: {}, tone, sittings: {}, progress: {}, requests: [] };
     const s = JSON.parse(row.json) as Partial<DemoState>;
     return {
       levels: (s.levels ?? {}) as Record<string, { level: Level }>, made: s.made ?? {}, madeEmphasis: s.made_emphasis ?? {},
-      madeTone: s.made_tone ?? {}, tone, sittings: s.sittings ?? {},
+      madeTone: s.made_tone ?? {}, tone, sittings: s.sittings ?? {}, progress: s.lecture_progress ?? {},
       requests: s.misconception_requests ?? [],
     };
   }

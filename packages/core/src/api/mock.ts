@@ -8,6 +8,7 @@ import { calibrationBlock1, calibrationBlock2 } from "../logic/calibration";
 import { droppedEarly } from "../logic/engagement";
 import { kuLevels, levelUpdates } from "../logic/kuProfile";
 import { studyCsv } from "../logic/instruments";
+import { lecturesInOrder } from "../logic/lectures";
 import { overallLevel } from "../logic/levels";
 import { sittingReview } from "../logic/sittingReview";
 import { createTask, currentNextSession } from "../logic/nextSession";
@@ -21,11 +22,12 @@ import {
 } from "../logic/playlist";
 import { changesCount, tailoringRows } from "../logic/receipt";
 import { weekOf } from "../logic/time";
+import { advanceLectures, currentLecture, lectureGate, nextLecture, openByResearcher, openLectures, type LectureGate, type UnlockInput } from "../logic/unlock";
 import { kuEmphasis, kuTone, lastEmphasis, studentTone } from "../logic/videoRequests";
 import { getState, isOnboarded, mutate, now } from "../store";
 import { EMPHASES, TONES } from "../types";
 import type {
-  Choice, ClaimView, Item, ItemTier, KuLevel, KuLevelRow, Level, LectureLevels, PlaylistEntry, PrecheckView, QuestionNeed, QuestionsReady,
+  Choice, ClaimView, Item, ItemTier, KuLevel, KuLevelRow, Level, LectureLevels, LectureProgressRecord, PlaylistEntry, PrecheckView, QuestionNeed, QuestionsReady,
   ReportRecord, ResponseRecord, ReviewStatus, SittingState, Video, VideoCardView, VariantView,
 } from "../types";
 import { uid } from "../util";
@@ -41,7 +43,14 @@ const topicTitle = (id: string) => topicById(id).title;
 const lectureTitle = (n: number) => lectureByN(n).title;
 const profileInput = () => ({ course: fixtures().course, items: fixtures().items, responses: S().responses });
 /** The lecture whose videos are next: the schedule's, unless the demo moved it. */
-const upcoming = () => S().upcoming_lecture ?? upcomingLecture(fixtures().course, week());
+const upcoming = () =>
+  S().upcoming_lecture ?? (unlockOn() ? currentLecture(fixtures().course, lectureProgress(), S().sittings) : upcomingLecture(fixtures().course, week()));
+/** Lectures open as the student completes them (logic/unlock.ts), unless one is pinned. */
+const unlockOn = () => cfg().unlock_by_completion === true && !cfg().upcoming_lecture_override && S().upcoming_lecture === null;
+const lectureProgress = () => S().lecture_progress ?? {};
+const openNow = () => openLectures(fixtures().course, lectureProgress(), S().sittings);
+/** A lecture's check the student can't take yet: an earlier lecture isn't complete. */
+const checkLocked = (id: string) => unlockOn() && sittingKind(id) === "lecture" && !openNow().has(sittingLecture(id)!);
 /** Done, or there is none: uploaded courses start with lecture 1's check (plan/slide-uploads-plan.md V6). */
 const baselineDone = () => isOnboarded(S()) || cfg().cat_week0_lectures === 0;
 const research = () => S().consent === "research";
@@ -399,6 +408,18 @@ export function questionNeedsNow(openedSitting?: string): QuestionNeed[] {
   return out;
 }
 
+/**
+ * The next lecture, whose questions are written while the student is still on this one, so its check is ready when it
+ * opens. Only once this lecture's own videos are made: until then the worker has those to do.
+ */
+function lectureToPrepare(): number | null {
+  if (!unlockOn()) return null;
+  const n = upcoming();
+  if (!openNow().has(n)) return null;
+  const gate = lectureGate(unlockInput(), n);
+  return gate.check_done && !gate.being_made.length ? nextLecture(fixtures().course, openNow()) : null;
+}
+
 /** Lectures whose checks are due or open: warm their tier banks before an answer needs the next question. */
 export function questionBankLectures(openedSitting?: string): number[] {
   if (!cfg().questions_on_demand) return [];
@@ -406,7 +427,66 @@ export function questionBankLectures(openedSitting?: string): number[] {
   if (openedSitting) ids.add(openedSitting);
   const due = precheck();
   if (due) ids.add(due.sitting_id);
+  const ahead = lectureToPrepare();
+  if (ahead !== null) ids.add(`lecture-${ahead}`);
   return [...new Set([...ids].flatMap((id) => planOf(id).slots.flatMap((slot) => slot.role === "new" && slot.lecture_n !== null ? [slot.lecture_n] : [])))];
+}
+
+function unlockInput(): UnlockInput {
+  const s = S();
+  return {
+    course: fixtures().course, videos: fixtures().videos, sittings: s.sittings, watched: s.watched, responses: s.responses, progress: lectureProgress(),
+    failedKus: new Set(fixtures().video_failures ?? []), hidden: (id) => effectiveReview(id) === "hidden",
+  };
+}
+
+/** How long after its last answer a check the app never closed (it was killed on the last question) is closed here. */
+const CLOSE_CHECK_AFTER_MS = 2 * 60 * 1000;
+
+/**
+ * Records the lectures the student completed and opens the next one (logic/unlock.ts). Not an Api call: the server runs
+ * it before each of a student's requests (apps/server/src/runner.ts), so a video that finishes or fails between two
+ * requests counts at the next one.
+ */
+export function syncLectureUnlocks(): void {
+  if (!unlockOn()) return;
+  for (const st of Object.values(S().sittings)) {
+    if (st.kind !== "lecture" || st.finished_at || !st.answered_ids.length || currentOf(st.id)) continue;
+    const last = Math.max(...S().responses.filter((r) => st.answered_ids.includes(r.item_id)).map((r) => r.at));
+    if (now() - last >= CLOSE_CHECK_AFTER_MS) void mockApi.finishSitting(st.id); // runs to its end at once
+  }
+  const add = advanceLectures(unlockInput(), now());
+  if (!Object.keys(add).length) return;
+  mutate((s) => {
+    s.lecture_progress = { ...(s.lecture_progress ?? {}), ...add };
+  });
+}
+
+export interface LectureStanding extends LectureGate {
+  lecture_n: number;
+  title: string;
+  open: boolean;
+  record: LectureProgressRecord | null;
+}
+
+/** Where the student stands in each lecture, for a researcher helping one who is stuck. Not an Api call. */
+export function lectureStandings(): LectureStanding[] {
+  const open = openNow();
+  return lecturesInOrder(fixtures().course).map((l) => ({
+    lecture_n: l.n, title: l.title, open: open.has(l.n), record: lectureProgress()[l.n] ?? null, ...lectureGate(unlockInput(), l.n),
+  }));
+}
+
+/** A researcher opens a lecture (the next one by default) for this student. Not an Api call: students can't reach it. */
+export function unlockLectureAsResearcher(reason: string, n?: number): number {
+  if (!unlockOn()) throw new Error("lectures do not open by completion in this course");
+  const target = n ?? nextLecture(fixtures().course, openNow());
+  if (target === null) throw new Error("there is no later lecture to open");
+  const add = openByResearcher(unlockInput(), target, reason, now());
+  mutate((s) => {
+    s.lecture_progress = { ...(s.lecture_progress ?? {}), ...add };
+  });
+  return target;
 }
 
 /** The check before the upcoming lecture's videos, when one is due. */
@@ -417,7 +497,11 @@ function precheck(): PrecheckView | null {
   if (!fixtures().course.lectures.some((l) => l.n === n)) return null;
   const id = `lecture-${n}`;
   const st = s.sittings[id];
-  if (st?.finished_at || st?.skipped) return null;
+  if (checkLocked(id) || !fixtures().course.kus.some((k) => k.lecture_n === n)) return null;
+  // where completion opens lectures a check can't be passed over: the next lecture would never open
+  if (st?.finished_at || (st?.skipped && !unlockOn())) return null;
+  // a researcher opened a later lecture: this one's check is no longer asked for
+  if (unlockOn() && lectureProgress()[n]?.completed_at) return null;
   // the baseline just covered this lecture, in this lecture week: no second check yet
   const w0 = s.sittings.week0;
   if (w0?.finished_at && w0.week === week() && baselineLectures().includes(n)) return null;
@@ -477,7 +561,8 @@ export const mockApi: Api = {
   async getSitting(id) {
     const plan = planOf(id);
     const st = S().sittings[id];
-    const gate = questionsReady(id);
+    // a lecture that isn't open yet shows no question, like one whose questions are still being written
+    const gate = questionsReady(id) ?? (checkLocked(id) ? { ready: 0, total: plan.slots.length } : null);
     if (gate) {
       return {
         id, kind: sittingKind(id), lecture_n: sittingLecture(id), label: sittingLabel(id), total: plan.slots.length,
@@ -497,6 +582,7 @@ export const mockApi: Api = {
   },
 
   async answerSitting(id, itemId, choice, latencyMs) {
+    if (checkLocked(id)) throw new Error(`sitting ${id} opens once the lecture before it is complete`);
     if (questionsReady(id)) throw new Error(`sitting ${id} opens once its questions are written`);
     const next = currentOf(id);
     if (!next?.item || next.item.id !== itemId) throw new Error(`"${itemId}" is not the question sitting ${id} is on`);
@@ -553,6 +639,7 @@ export const mockApi: Api = {
     if (!emphasisOn()) throw new Error("choosing how videos explain things is switched off");
     const st = S().sittings[id];
     if (st && (st.answered_ids.length || st.finished_at || st.skipped)) throw new Error(`sitting ${id} has started: its emphasis is fixed`);
+    if (checkLocked(id)) throw new Error(`sitting ${id} opens once the lecture before it is complete`);
     const last = lastEmphasis(S().sittings);
     ensureSitting(id);
     mutate((s) => {

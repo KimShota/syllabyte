@@ -175,7 +175,9 @@ On the droplet (same environment as the allowlist command above):
 
 ```
 npm run facilitator -- list                    # every participant code, its clock offset
-npm run facilitator -- advance S-ABCDE 7       # a week later: the next lecture check is due
+npm run facilitator -- advance S-ABCDE 7       # a week later (opens the next lecture only with SYLLABYTE_UNLOCK=off)
+npm run facilitator -- lectures S-ABCDE        # which lectures are open, and what each still needs
+npm run facilitator -- unlock S-ABCDE "reason" # open the next lecture for a student who is stuck
 npm run facilitator -- module S-ABCDE 1        # just past module 1's last lecture week: its questionnaire is due
 npm run facilitator -- reset S-ABCDE           # back to real time (test accounts only)
 ```
