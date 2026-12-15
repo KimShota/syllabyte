@@ -54,7 +54,12 @@ if (emphasisOff) console.log("Explanation emphasis is off: no picker before a ch
 // and a new choice refused (plan/dialogue-tone-plan.md); a student's earlier choice is kept. Restart to change it.
 const toneOff = switchedOff("SYLLABYTE_DIALOGUE_TONE");
 if (toneOff) console.log("Dialogue tone is off: students can't choose how the characters speak.");
-const courses = new Courses(db, Date.now, { ...(emphasisOff ? { explanation_emphasis: false } : {}), ...(toneOff ? { dialogue_tone: false } : {}) });
+// A lecture opens when the one before it is complete (packages/core/src/logic/unlock.ts). SYLLABYTE_UNLOCK_QUIZZES=off: the
+// quiz inside each video no longer has to be answered for that. SYLLABYTE_UNLOCK=off: back to one lecture per calendar week.
+const unlockOff = switchedOff("SYLLABYTE_UNLOCK");
+const unlockQuizzesOff = switchedOff("SYLLABYTE_UNLOCK_QUIZZES");
+console.log(unlockOff ? "Lectures open by calendar week." : `Lectures open when the one before is complete (in-video quizzes ${unlockQuizzesOff ? "not " : ""}required).`);
+const courses = new Courses(db, Date.now, { ...(unlockOff ? { unlock_by_completion: false } : {}), ...(unlockQuizzesOff ? { unlock_requires_quizzes: false } : {}), ...(emphasisOff ? { explanation_emphasis: false } : {}), ...(toneOff ? { dialogue_tone: false } : {}) });
 // U16's caps; the researcher can raise them
 const cap = (name: string, fallback: number) => (process.env[name] ? Number(process.env[name]) : fallback);
 const caps = {

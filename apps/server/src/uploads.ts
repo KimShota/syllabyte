@@ -1162,7 +1162,10 @@ export class Uploads {
     const j = this.job(jobId);
     if (j.status !== "failed") throw new UploadError("Only a failed job can be retried.", 409);
     this.db.prepare("UPDATE jobs SET status = 'queued', attempts = 0, error = NULL, finished_at = NULL WHERE id = ?").run(jobId);
-    if (j.kind === "deck") this.db.prepare("UPDATE decks SET status = 'queued', error = NULL WHERE id = ?").run(j.target_id);
+    if (j.kind === "deck") {
+      this.db.prepare("UPDATE decks SET status = 'queued', error = NULL WHERE id = ?").run(j.target_id);
+      this.courses.touched(j.course_id!); // its lecture is waited for again
+    }
     if (j.kind === "syllabus") this.db.prepare("UPDATE syllabus_uploads SET status = 'reading', error = NULL WHERE id = ?").run(j.target_id);
     if (j.kind === "deck_read") this.db.prepare("UPDATE deck_uploads SET status = 'reading', outcome = NULL, error = NULL WHERE id = ?").run(j.target_id);
     if (j.kind === "question" || j.kind === "question_bank") this.courses.touched(j.course_id!);

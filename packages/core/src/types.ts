@@ -67,6 +67,8 @@ export interface Lecture {
   position?: number;
   title: string;
   week: number;
+  /** its slides are still being analyzed, so its topics are not known yet (uploaded courses) */
+  pending?: boolean;
   slide_start: number;
   slide_end: number;
 }
@@ -123,6 +125,13 @@ export interface CourseConfig {
   /** watched this many times: queue it as a refresher */
   refresher_replay_count: number;
   upcoming_lecture_override: number | null;
+  /**
+   * A lecture opens when the one before it is complete (logic/unlock.ts) instead of by calendar week. On for uploaded
+   * courses; absent/false: the week decides (the demo).
+   */
+  unlock_by_completion?: boolean;
+  /** with it: the quiz inside each video must be answered too (on unless false) */
+  unlock_requires_quizzes?: boolean;
   /**
    * Questions are written when a sitting needs them (plan/slide-uploads-plan.md V4, V5): each question goes to the
    * lecture's least-asked KU (ties: the most depended on) at the tier nearest the student's ability, and the sitting
@@ -256,6 +265,15 @@ export interface Video {
   terms?: VideoTerm[];
 }
 
+/** When a lecture opened for a student and when they completed it (logic/unlock.ts). */
+export interface LectureProgressRecord {
+  opened_at: number;
+  completed_at?: number;
+  /** set when a researcher did it instead of the rule */
+  opened_by?: { by: "researcher"; reason: string };
+  completed_by?: { by: "researcher"; reason: string };
+}
+
 export interface Fixtures {
   course: Course;
   items: Item[];
@@ -263,6 +281,8 @@ export interface Fixtures {
   slides: Record<string, string>;
   /** questions that could not be written (the worker gave up): a sitting waiting for one says so */
   question_failures?: QuestionNeed[];
+  /** KUs whose video for this student could not be made (server only): no lecture waits for them */
+  video_failures?: string[];
   /** clips made so far that address a misconception (server only; see MisconceptionClip) */
   misconception_clips?: MisconceptionClip[];
 }
@@ -600,6 +620,8 @@ export interface DemoState {
   level_updates: PendingLevelUpdates[];
   /** demo override: the lecture treated as upcoming (null = from the schedule) */
   upcoming_lecture: number | null;
+  /** when each lecture opened and was completed, by lecture number (logic/unlock.ts; missing on older states) */
+  lecture_progress?: Record<number, LectureProgressRecord>;
   responses: ResponseRecord[];
   learning_sessions: Record<string, LearningSession>;
   /** clips requested to address misconceptions (plan: "Misconception clips"); missing on older states */

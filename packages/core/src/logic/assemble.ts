@@ -34,6 +34,8 @@ export const UPLOADED_COURSE_CONFIG: Partial<CourseConfig> = {
   questions_on_demand: true,
   cat_prelecture_new: 10,
   cat_week0_lectures: 0,
+  unlock_by_completion: true,
+  unlock_requires_quizzes: true,
 };
 
 /** A KU as the deck job returns it (the extraction's KnowledgeUnit plus a short title). */
@@ -68,7 +70,7 @@ export interface CourseInput {
   syllabus_summary?: string;
   config?: Partial<CourseConfig>;
   /** `position`: the teaching order (any increasing numbers); absent = `n` */
-  lectures: { n: number; title: string; position?: number }[];
+  lectures: { n: number; title: string; position?: number; pending?: boolean }[];
   /** processed decks only, each with the lecture it is placed in */
   decks: { lecture_n: number; result: DeckResult }[];
   /** questions written on demand (V4), each on a KU of the course */
@@ -133,7 +135,7 @@ export function assembleCourse(input: CourseInput): Fixtures {
     })),
     // a lecture is a deck now, not a slide range of one deck; the range is kept for the demo's screens. Its week is
     // its place in the order: a lecture placed before others moves them a week later
-    lectures: lectures.map((l) => ({ n: l.n, position: rank.get(l.n)!, title: l.title, week: rank.get(l.n)!, slide_start: 0, slide_end: 0 })),
+    lectures: lectures.map((l) => ({ n: l.n, position: rank.get(l.n)!, title: l.title, week: rank.get(l.n)!, slide_start: 0, slide_end: 0, ...(l.pending ? { pending: true } : {}) })),
     kus,
   };
   return { course, items, videos: [], slides: {}, ...(input.question_failures?.length ? { question_failures: input.question_failures } : {}) };
