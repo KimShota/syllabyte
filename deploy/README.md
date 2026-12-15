@@ -77,8 +77,14 @@ participant allowlist (`npm run allowlist` on the API droplet), and the research
 | Re-run the worker's checks | `ssh root@<worker-ip> 'cd /opt/syllabyte-worker && systemd-run --wait --pipe --collect -p User=syllabyte-worker -p EnvironmentFile=/etc/syllabyte-worker/env -p WorkingDirectory=/opt/syllabyte-worker -E HOME=/var/lib/syllabyte-worker .venv/bin/python deploy/worker/smoke.py'` |
 | Which code is on the worker | `ssh root@<worker-ip> cat /opt/syllabyte-worker/VERSION` |
 | Pause the worker | `ssh root@<worker-ip> systemctl stop syllabyte-worker` (jobs wait in the queue) |
+| See or open a student's lectures | on the API droplet, from `/opt/syllabyte/apps/server` with the service's `SYLLABYTE_DB`: `npm run facilitator -- lectures S-ABCDE`, `npm run facilitator -- unlock S-ABCDE "reason"` |
 | Retry a failed job | `POST /api/research/jobs/:id/retry` as a researcher |
 | Students' error reports | `GET /api/research/reports?format=csv` as a researcher |
+
+**When lectures open** (`packages/core/src/logic/unlock.ts`): a lecture's pre-check opens once the lecture before it is
+complete: its pre-check finished, every available video watched, the quiz inside each answered. Two switches in the API's
+environment, read at start: `SYLLABYTE_UNLOCK_QUIZZES=off` (quizzes may be skipped) and `SYLLABYTE_UNLOCK=off` (back to one
+lecture per calendar week).
 
 Deploy the worker when the study is quiet: a job it was in the middle of goes back to the queue after 30 minutes.
 
